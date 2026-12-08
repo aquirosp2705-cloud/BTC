@@ -611,3 +611,6 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
   /* En pantallas angostas la barra ya está llena: se instala desde el aviso o desde Ajustes. */
   .install-btn { display: none !important; }
 }
+
+.install-how ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
+.install-warn { padding: 8px 10px; border-radius: 10px; background: var(--warn-soft, rgba(234, 179, 8, .12)); }

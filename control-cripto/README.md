@@ -24,14 +24,16 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 
 ## Ícono en tu computador (instalar la app)
 
-Abre la app en **Edge** o **Chrome** y pulsa **Instalar app** (arriba a la derecha) o **Instalar** en el aviso. También: *Ajustes → Ícono en tu escritorio*.
+Abre la app en **Edge** o **Chrome** y pulsa **Instalar app** (arriba a la derecha). Si el navegador todavía no ofrece instalar, el botón muestra los pasos exactos para tu navegador. También: *Ajustes → Ícono en tu escritorio*.
 
 - **Edge (Windows):** menú **…** → **Aplicaciones** → **Instalar este sitio como aplicación**. Al terminar marca *anclar a la barra de tareas*, *anclar a Inicio* y *crear acceso directo en el escritorio*.
 - **Chrome:** ícono de instalar en la barra de direcciones, o menú **⋮** → **Transmitir, guardar y compartir** → **Instalar Control Cripto…**.
 - **Safari en Mac:** **Archivo** → **Agregar al Dock…**.
 - **iPhone / iPad (Safari):** **Compartir** → **Agregar a pantalla de inicio**.
 
-Con clic derecho en el ícono instalado tienes accesos rápidos a **Agregar compra** y **Nueva orden**. La app instalada usa los mismos datos y siempre carga la versión más nueva (sin conexión abre la última que viste).
+Con clic derecho en el ícono instalado tienes accesos rápidos a **Agregar compra** y **Nueva orden**. Instalada desde Edge o Chrome usa los mismos datos del navegador; en iPhone, iPad y Safari de Mac guarda sus datos aparte (conecta *Guardar en GitHub* dentro de la app del ícono y aparecen). Siempre carga la versión más nueva; sin conexión abre la última que viste.
+
+¿Instalaste en Edge y no quedó el ícono en el escritorio? Escribe `edge://apps` → en Control Cripto **…** → **Crear acceso directo en el escritorio**. En Chrome: `chrome://apps` → clic derecho → **Crear accesos directos…** → Escritorio.
 
 ## Guardar en GitHub (iPhone, iPad y computador)
 

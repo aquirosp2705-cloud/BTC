@@ -6,10 +6,22 @@
      apps del sitio (Flujo) pasan directo, sin guardarse.
    - Abre la app al tocar un aviso de orden alcanzada. */
 'use strict';
-const CACHE = 'cc-app-v1';
+const CACHE = 'cc-app-v2';
 const SCOPE = self.registration.scope; // p. ej. https://usuario.github.io/BTC/control-cripto/
 
-self.addEventListener('install', () => { self.skipWaiting(); });
+// Al instalarse guarda la página y sus archivos (?v=…), así abre sin conexión desde la primera vez.
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    const res = await fetch(SCOPE, { cache: 'reload' });
+    if (!res.ok || res.redirected) return;
+    const html = await res.clone().text();
+    await c.put(SCOPE, res);
+    const urls = [...html.matchAll(/(?:src|href)="([^"]+\?v=[^"]+)"/g)].map((m) => new URL(m[1], SCOPE).href).filter((u) => u.startsWith(SCOPE));
+    await Promise.all(urls.map(async (u) => { const r = await fetch(u, { cache: 'reload' }); if (r.ok) await c.put(u, r); }));
+  })().catch(() => { /* sin conexión: se guarda en la próxima visita */ }));
+});
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
@@ -25,6 +37,12 @@ const keyOf = (req) => {
   u.hash = '';
   return u.href;
 };
+// Solo se guarda como «la app» su propia página (no otra página HTML de la carpeta, como README).
+function isAppPage(req, res) {
+  const p = new URL(req.url).pathname;
+  const s = new URL(SCOPE).pathname;
+  return (p === s || p === s + 'index.html') && /text\/html/.test(res.headers.get('content-type') || '');
+}
 async function store(req, res) {
   try {
     const c = await caches.open(CACHE);
@@ -45,7 +63,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     try {
       const res = await fetch(req);
-      if (res.ok && res.type === 'basic' && !res.redirected) event.waitUntil(store(req, res.clone()));
+      if (res.ok && res.type === 'basic' && !res.redirected && (req.mode !== 'navigate' || isAppPage(req, res))) event.waitUntil(store(req, res.clone()));
       return res;
     } catch (err) {
       const c = await caches.open(CACHE);

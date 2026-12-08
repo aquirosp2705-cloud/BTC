@@ -7,10 +7,14 @@
 <meta name="description" content="Controla tus inversiones en criptomonedas: dólares invertidos, monedas, disponible en USD, ganancia o pérdida en vivo y precios mínimos y máximos de hoy, 7 días, 30 días y 1 año.">
 <meta name="theme-color" content="#070d1a">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cripto">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/styles.css?v=4">
+<link rel="stylesheet" href="css/styles.css?v=5">
 <script>
   (function () {
     try {
@@ -29,6 +33,7 @@
     </a>
     <div class="status" id="status" role="status" data-s="loading"><span class="dot"></span><span class="st-text">Cargando precios…</span><span class="st-time"></span></div>
     <div class="top-actions">
+      <button class="btn sm primary install-btn" id="btn-install" type="button" title="Instalar la app: ícono en tu escritorio y su propia ventana" hidden></button>
       <button class="icon-btn sync-btn" id="btn-sync" type="button" data-s="off" title="Guardar en GitHub" aria-label="Guardar en GitHub"></button>
       <button class="icon-btn" id="btn-privacy" type="button" aria-pressed="false" title="Ocultar montos (P)" aria-label="Ocultar montos"></button>
       <button class="icon-btn" id="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema"></button>
@@ -360,6 +365,12 @@
   <div class="modal-in">
     <div class="modal-h"><h2 id="settings-title">Ajustes y respaldo</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
     <div class="modal-b">
+      <div class="settings-sec" id="install-sec">
+        <h3>Ícono en tu escritorio (instalar la app)</h3>
+        <p class="small" id="install-status"></p>
+        <div><button type="button" class="btn primary" id="install-go" hidden>Instalar Control Cripto</button></div>
+        <div class="small install-how" id="install-how"></div>
+      </div>
       <div class="settings-sec">
         <h3>Tema</h3>
         <div class="radio-row" id="set-theme">
@@ -436,14 +447,14 @@
 
 <div id="toasts" aria-live="polite"></div>
 
-<script src="js/format.js?v=4"></script>
-<script src="js/calc.js?v=4"></script>
-<script src="js/coins.js?v=4"></script>
-<script src="js/store.js?v=4"></script>
-<script src="js/flujo-key.js?v=4"></script>
-<script src="js/sync.js?v=4"></script>
-<script src="js/api.js?v=4"></script>
-<script src="js/charts.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/format.js?v=5"></script>
+<script src="js/calc.js?v=5"></script>
+<script src="js/coins.js?v=5"></script>
+<script src="js/store.js?v=5"></script>
+<script src="js/flujo-key.js?v=5"></script>
+<script src="js/sync.js?v=5"></script>
+<script src="js/api.js?v=5"></script>
+<script src="js/charts.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>

@@ -600,3 +600,14 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 @media (max-width: 560px) {
   .hero-inv { padding-left: 0; border-left: 0; }
 }
+
+/* ---------- Instalar la app ---------- */
+.install-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.install-btn[hidden] { display: none; }
+.install-btn svg { width: 18px; height: 18px; }
+.install-how { display: grid; gap: 6px; margin-top: 6px; }
+.install-how p { margin: 0; line-height: 1.5; }
+@media (max-width: 760px) {
+  /* En pantallas angostas la barra ya está llena: se instala desde el aviso o desde Ajustes. */
+  .install-btn { display: none !important; }
+}

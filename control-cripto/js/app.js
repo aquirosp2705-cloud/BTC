@@ -32,6 +32,7 @@
     cloud: P('<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9.5a4.3 4.3 0 0 1-1 8.5H7z"/>'),
     cloudOk: P('<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9.5a4.3 4.3 0 0 1-1 8.5H7z"/><path d="M9.5 13.2l2 2 3.6-3.8"/>'),
     cloudOff: P('<path d="M3 3l18 18"/><path d="M7 18a5 5 0 0 1-1.6-9.7M9.6 6.3A6 6 0 0 1 19 9.5a4.3 4.3 0 0 1 1.6 7.4M17 18H7"/>'),
+    install: P('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 7v6M9 10.5l3 3 3-3M8 20h8M12 16v4"/>'),
     eyePlus: P('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><path d="M12 9v6M9 12h6"/>'),
   };
 
@@ -505,6 +506,9 @@
     const b = [];
     if (!store.storageOk()) b.push('<div class="banner"><span>Este navegador no permite guardar datos (¿modo privado?). Exporta un respaldo antes de cerrar.</span></div>');
     if (store.state.demo) b.push('<div class="banner"><span>Estás viendo <b>datos de ejemplo</b> con precios reales. Cuando quieras, bórralos y registra tus propias compras.</span><button type="button" class="btn sm" data-act="cleardemo">Empezar con mis datos</button></div>');
+    if (installEvt && !isStandalone() && !store.prefs.installNagOff) {
+      b.push('<div class="banner"><span><b>Instala Control Cripto en este equipo:</b> queda un ícono en tu escritorio y se abre en su propia ventana, como un programa.</span><span class="btn-grid"><button type="button" class="btn sm primary" data-act="install">Instalar</button><button type="button" class="btn sm ghost" data-act="installnag">Ahora no</button></span></div>');
+    }
     if (CC.sync && !CC.sync.connected && !store.state.demo && !store.prefs.syncNagOff && (Object.keys(store.state.positions).length || (store.state.orders || []).length)) {
       b.push('<div class="banner"><span>Tus datos están solo en este navegador. <b>Guárdalos en GitHub</b> para verlos también en tu iPhone y iPad (con tu clave única de Flujo).</span><span class="btn-grid"><button type="button" class="btn sm primary" data-act="syncsetup">Conectar</button><button type="button" class="btn sm ghost" data-act="syncnag">Ahora no</button></span></div>');
     }
@@ -1217,11 +1221,82 @@
     $$('#set-num input').forEach((i) => { i.checked = i.value === (store.prefs.numStyle || 'en'); });
     $('#sync-err').textContent = '';
     renderSync();
+    renderInstall();
     openDlg('dlg-settings');
     if (!CC.sync.connected) {
       CC.sync.flujoConfig().then((c) => { $('#sync-flujo').hidden = !c; });
     }
-    if (toSync) setTimeout(() => { $('#sync-sec').scrollIntoView({ block: 'start' }); if (!CC.sync.connected) $('#sync-key').focus(); }, 60);
+    if (toSync === 'install') setTimeout(() => $('#install-sec').scrollIntoView({ block: 'start' }), 60);
+    else if (toSync) setTimeout(() => { $('#sync-sec').scrollIntoView({ block: 'start' }); if (!CC.sync.connected) $('#sync-key').focus(); }, 60);
+  }
+
+  /* ---------------- Instalar la app (ícono en el escritorio) ----------------
+     Chrome y Edge (Windows, Mac, Linux, Android) avisan con «beforeinstallprompt» que se puede instalar: se guarda
+     y el botón «Instalar app» abre su ventana de instalación. En Safari y Firefox se muestran los pasos a mano. */
+  let installEvt = null;
+  function isStandalone() {
+    const mm = (q) => !!(window.matchMedia && matchMedia(q).matches);
+    return mm('(display-mode: standalone)') || mm('(display-mode: window-controls-overlay)') || mm('(display-mode: minimal-ui)') || mm('(display-mode: fullscreen)') || navigator.standalone === true;
+  }
+  function browserKind() {
+    const u = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/Edg\//.test(u)) return 'edge';
+    if (/Firefox\//.test(u)) return 'firefox';
+    if (/OPR\/|SamsungBrowser/.test(u)) return 'otro';
+    if (/Chrome\//.test(u)) return /Android/.test(u) ? 'chrome-android' : 'chrome';
+    if (/Safari\//.test(u) && /Macintosh/.test(u)) return 'safari-mac';
+    return 'otro';
+  }
+  const DRAG_TIP = 'Otra forma rápida (sin instalar): arrastra el candado que está a la izquierda de la dirección hasta el escritorio; se crea un acceso directo.';
+  function installHow() {
+    const win = /Windows/.test(navigator.userAgent || '');
+    switch (browserKind()) {
+      case 'edge': return '<p>En <b>Edge</b>: menú <b>…</b> (arriba a la derecha) → <b>Aplicaciones</b> → <b>Instalar este sitio como aplicación</b> → <b>Instalar</b>. Al terminar, Edge te ofrece <b>anclar a la barra de tareas</b>, <b>anclar a Inicio</b> y <b>crear acceso directo en el escritorio</b>: márcalos y pulsa <b>Permitir</b>.</p><p class="muted">' + DRAG_TIP + '</p>';
+      case 'chrome': return '<p>En <b>Chrome</b>: pulsa el ícono de <b>instalar</b> al final de la barra de direcciones (una pantalla con una flecha) o menú <b>⋮</b> → <b>Transmitir, guardar y compartir</b> → <b>Instalar Control Cripto…</b> (o «Instalar página como aplicación…») → <b>Instalar</b>.' +
+        (win ? ' Queda el ícono en el escritorio y en el menú Inicio; para tenerlo en la barra de tareas, con la app abierta haz clic derecho en su ícono de la barra → <b>Anclar a la barra de tareas</b>.' : ' Queda en tus aplicaciones (en Mac, en Launchpad: arrástrala al Dock).') + '</p><p class="muted">' + DRAG_TIP + '</p>';
+      case 'chrome-android': return '<p>En <b>Chrome</b>: menú <b>⋮</b> → <b>Agregar a la pantalla principal</b> → <b>Instalar</b>.</p>';
+      case 'safari-mac': return '<p>En <b>Safari</b> (macOS Sonoma o más nuevo): menú <b>Archivo</b> → <b>Agregar al Dock…</b> → <b>Agregar</b>. Queda en el Dock y en Launchpad.</p><p class="muted">También puedes abrir esta página en Chrome o Edge e instalarla desde allí.</p>';
+      case 'ios': return '<p>En <b>Safari</b>: botón <b>Compartir</b> (cuadro con flecha) → <b>Agregar a pantalla de inicio</b> → <b>Agregar</b>.</p>';
+      case 'firefox': return '<p><b>Firefox</b> no instala aplicaciones. Para tener el ícono propio abre esta misma dirección en <b>Edge</b> o <b>Chrome</b> e instálala desde allí.</p><p class="muted">' + DRAG_TIP + '</p>';
+      default: return '<p>Busca en el menú de tu navegador la opción <b>Instalar</b> o <b>Agregar a la pantalla de inicio</b>. Edge y Chrome la tienen.</p><p class="muted">' + DRAG_TIP + '</p>';
+    }
+  }
+  function renderInstall() {
+    const inst = isStandalone();
+    const can = !!installEvt && !inst;
+    $('#btn-install').hidden = !can;
+    $('#install-go').hidden = !can;
+    $('#install-status').innerHTML = inst
+      ? '<b>Ya estás usando la app instalada.</b> Ábrela desde su ícono en el escritorio, la barra de tareas o el Dock.'
+      : can
+        ? 'Con un clic queda un ícono en tu escritorio (y en el menú Inicio o el Dock) que abre la app en su propia ventana, sin pestañas. Tus datos son los mismos.'
+        : 'Crea un ícono en tu escritorio que abre la app en su propia ventana, como un programa. Tus datos son los mismos.';
+    $('#install-how').innerHTML = inst ? '' : (can ? '<p class="muted">Si prefieres hacerlo a mano:</p>' : '') + installHow();
+    renderBanners();
+  }
+  async function doInstall() {
+    const e = installEvt;
+    if (!e) { openSettings('install'); return; }
+    try {
+      await e.prompt();
+      await e.userChoice;
+      installEvt = null; // cada aviso sirve una sola vez; si se puede ofrecer de nuevo, el navegador vuelve a avisar
+    } catch (ex) { installEvt = null; openSettings('install'); }
+    renderInstall();
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installEvt = e;
+    renderInstall();
+  });
+  window.addEventListener('appinstalled', () => {
+    installEvt = null;
+    renderInstall();
+    toast('Listo: Control Cripto quedó instalada. Ábrela desde su ícono (escritorio, menú Inicio, barra de tareas o Dock).', { ms: 12000 });
+  });
+  if (window.matchMedia) {
+    try { matchMedia('(display-mode: standalone)').addEventListener('change', () => renderInstall()); } catch (e) { /* navegadores viejos */ }
   }
 
   /* ---------------- Sincronización con GitHub ---------------- */
@@ -1476,8 +1551,14 @@
     const txt = (o.side === 'buy' ? 'Compra' : 'Venta') + ' de ' + fmt.qty(o.qty) + ' ' + o.sym + ': el precio llegó a ' + fmt.price(o.price);
     toast(txt, { action: ['Confirmar', () => fillOrderUI(o.id)], ms: 20000 });
     if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-      try { new Notification('Orden alcanzada · ' + o.sym, { body: txt + '. Abre la app y confírmala.', tag: 'cc-' + o.id, icon: 'icons/icon-192.png' }); } catch (e) { /* sin notificaciones */ }
+      systemNotify('Orden alcanzada · ' + o.sym, { body: txt + '. Abre la app y confírmala.', tag: 'cc-' + o.id, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
     }
+  }
+  function systemNotify(title, opts) {
+    const viaCtor = () => { try { new Notification(title, opts); } catch (e) { /* sin notificaciones */ } };
+    if (navigator.serviceWorker && window.isSecureContext) {
+      navigator.serviceWorker.getRegistration().then((r) => (r && r.active && r.showNotification ? r.showNotification(title, opts) : viaCtor())).catch(viaCtor);
+    } else viaCtor();
   }
 
   function fillOrderUI(id) {
@@ -2051,6 +2132,8 @@
           toast('Listo: registra tu primera compra', { undo: true });
           break;
         case 'syncsetup': openSettings(true); break;
+        case 'install': doInstall(); break;
+        case 'installnag': store.setPref('installNagOff', true); break;
         case 'syncnag': store.setPref('syncNagOff', true); break;
         default: break;
       }
@@ -2108,6 +2191,9 @@
     $('#btn-refresh').addEventListener('click', refreshNow);
     $('#btn-settings').addEventListener('click', () => openSettings());
     $('#btn-sync').addEventListener('click', () => openSettings(true));
+    $('#btn-install').innerHTML = ICON.install + '<span>Instalar app</span>';
+    $('#btn-install').addEventListener('click', doInstall);
+    $('#install-go').addEventListener('click', doInstall);
     if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 
     store.on((kind) => {
@@ -2147,7 +2233,19 @@
     setTimeout(checkHistory, 4000);
     setInterval(checkHistory, 180000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkHistory, 1500); });
-    window.CC.ui = { renderAll, paintLive, openBuy, openDetail, openOrder, openInit, checkHistory, checkLive };
+    renderInstall();
+    // Service worker: permite instalar la app y abrirla sin conexión (siempre usa la versión más nueva si hay red).
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      const reg = () => navigator.serviceWorker.register('sw.js', { scope: './' }).catch((e) => console.warn('Service worker:', e && e.message));
+      if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg, { once: true });
+    }
+    // Accesos directos del ícono instalado (clic derecho en el ícono): ?a=compra, ?a=orden
+    const act = new URLSearchParams(location.search).get('a');
+    if (act) {
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* sin historial */ }
+      setTimeout(() => { if (act === 'compra') openBuy(); else if (act === 'orden') openOrder(); }, 250);
+    }
+    window.CC.ui = { renderAll, paintLive, openBuy, openDetail, openOrder, openInit, checkHistory, checkLive, renderInstall, doInstall };
   }
   init();
 })(window.CC = window.CC || {});

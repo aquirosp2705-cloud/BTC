@@ -20,7 +20,18 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 - **US$ en Inversión** al lado del valor total: todo el dinero que has puesto (lo invertido en cripto + tu disponible) = valor de hoy + la pérdida.
 - En los campos de dólares puedes **hacer operaciones**: `300+200`, `1500/3`, `1000-10%`, `2.5x400` (en el celular aparece una barra con + − × ÷ % =).
 - **Guarda en GitHub** para ver lo mismo en iPhone, iPad y computador (ver abajo).
-- Funciona en el celular (se puede instalar como app desde el navegador).
+- **Se instala como programa** (ícono en el escritorio, la barra de tareas, el Dock o la pantalla de inicio) y se abre en su propia ventana; funciona en el celular.
+
+## Ícono en tu computador (instalar la app)
+
+Abre la app en **Edge** o **Chrome** y pulsa **Instalar app** (arriba a la derecha) o **Instalar** en el aviso. También: *Ajustes → Ícono en tu escritorio*.
+
+- **Edge (Windows):** menú **…** → **Aplicaciones** → **Instalar este sitio como aplicación**. Al terminar marca *anclar a la barra de tareas*, *anclar a Inicio* y *crear acceso directo en el escritorio*.
+- **Chrome:** ícono de instalar en la barra de direcciones, o menú **⋮** → **Transmitir, guardar y compartir** → **Instalar Control Cripto…**.
+- **Safari en Mac:** **Archivo** → **Agregar al Dock…**.
+- **iPhone / iPad (Safari):** **Compartir** → **Agregar a pantalla de inicio**.
+
+Con clic derecho en el ícono instalado tienes accesos rápidos a **Agregar compra** y **Nueva orden**. La app instalada usa los mismos datos y siempre carga la versión más nueva (sin conexión abre la última que viste).
 
 ## Guardar en GitHub (iPhone, iPad y computador)
 

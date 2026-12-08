@@ -2,7 +2,7 @@
 
 Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/pérdida al instante y precios **mínimos y máximos de hoy, 7 días, 30 días y 1 año**.
 
-**Abrir la app:** https://aquirosp2705-cloud.github.io/control-cripto/
+**Abrir la app:** https://aquirosp2705-cloud.github.io/BTC/control-cripto/
 
 ## Qué hace
 

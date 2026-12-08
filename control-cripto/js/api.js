@@ -611,6 +611,36 @@
     return NaN;
   }
 
+  /* Velas [t, máx, mín] desde `ts` hasta ahora: sirve para saber si una orden se alcanzó con la app cerrada. */
+  const IVS = [['1m', 60000], ['5m', 300000], ['15m', 900000], ['1h', 3600000], ['4h', 14400000], ['1d', DAY]];
+  async function rangeSince(sym, ts) {
+    const m = entry(sym);
+    m.src = srcOf(m);
+    const now = Date.now();
+    const from = Math.max(0, Math.floor(ts));
+    if (m.src === 'fixed' || now - from < 1000) return [];
+    if (m.src === 'binance') {
+      const span = now - from;
+      const k = Math.max(0, IVS.findIndex(([, ms]) => span / ms <= 990));
+      const iv = k >= 0 && span / IVS[k][1] <= 990 ? IVS[k] : IVS[IVS.length - 1];
+      const map = (rows) => (rows || []).map((r) => [r[0], +r[2], +r[3]]);
+      // Velas gruesas desde el siguiente corte, más velas finas para el tramo inicial (sin mezclar precios previos a la orden).
+      let out = map(await bGet('/api/v3/klines?symbol=' + m.pair + '&interval=' + iv[0] + '&startTime=' + from + '&limit=1000'));
+      if (iv[0] !== '1m') {
+        const first = out.length ? out[0][0] : now;
+        const fine = iv[1] <= 14400000 ? IVS[0] : IVS[1];
+        const head = map(await bGet('/api/v3/klines?symbol=' + m.pair + '&interval=' + fine[0] + '&startTime=' + from + '&endTime=' + (first - 1) + '&limit=1000'));
+        out = head.concat(out);
+      }
+      return out.filter((c) => c[0] >= from - 60000);
+    }
+    if (m.src === 'cg') {
+      const j = await cgGet('/coins/' + encodeURIComponent(m.cg) + '/market_chart/range?vs_currency=usd&from=' + Math.floor(from / 1000) + '&to=' + Math.ceil(now / 1000));
+      return ((j && j.prices) || []).filter((x) => x[0] >= from && isNum(x[1])).map((x) => [x[0], x[1], x[1]]);
+    }
+    return [];
+  }
+
   function start() {
     restoreCache();
     syncTracked();
@@ -637,7 +667,7 @@
   }
 
   CC.market = {
-    start, refresh: () => refresh(true), retrack, periods, quote, chartSeries, binanceSymbols, validatePair, cgSearch, peekPrice, priceAt,
+    start, refresh: () => refresh(true), retrack, periods, quote, chartSeries, binanceSymbols, validatePair, cgSearch, peekPrice, priceAt, rangeSince,
     status, wsLive, get: (sym) => M.get(sym),
     on: (kind, fn) => listeners[kind].add(fn),
   };

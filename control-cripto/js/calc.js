@@ -151,6 +151,7 @@
     s.history = s.history || [];
     if (!isNum(s.cash)) s.cash = 0;
     if (!isNum(s.realized)) s.realized = 0;
+    if (!Array.isArray(s.orders)) s.orders = [];
   }
 
   function log(s, entry) {
@@ -175,7 +176,7 @@
     if (a.fromCash) s.cash -= a.usd;
     return log(s, {
       ts: a.ts || Date.now(), type: 'buy', sym: a.sym, qty: a.qty, usd: a.usd,
-      price: a.usd / a.qty, cash: a.fromCash ? -a.usd : 0, note: a.note || '',
+      price: a.usd / a.qty, cash: a.fromCash ? -a.usd : 0, note: a.note || '', init: !!a.init, order: a.order || undefined,
     });
   }
 
@@ -207,7 +208,7 @@
     if (a.toCash) s.cash += proceeds;
     return log(s, {
       ts: a.ts || Date.now(), type: 'sell', sym: a.sym, qty, usd: proceeds, price: a.price,
-      cost, pnl, cash: a.toCash ? proceeds : 0, closed, note: a.note || '',
+      cost, pnl, cash: a.toCash ? proceeds : 0, closed, note: a.note || '', order: a.order || undefined,
     });
   }
 
@@ -246,6 +247,112 @@
     return log(s, { type: 'cash', usd: value - prev, from: prev, to: value, note: note || '' });
   }
 
+  /* Posiciones que ya tenías: varias compras de una vez (y opcionalmente el disponible USD). */
+  function initPositions(s, rows, opt) {
+    ensureLists(s);
+    const o = opt || {};
+    const seen = new Set();
+    rows.forEach((r, i) => {
+      const n = 'Fila ' + (i + 1) + ': ';
+      if (!r.sym) throw new Error(n + 'elige la moneda.');
+      if (seen.has(r.sym)) throw new Error(r.sym + ' aparece dos veces. Pon el total en una sola fila.');
+      seen.add(r.sym);
+      if (!(r.qty > 0)) throw new Error(n + 'escribe cuántas monedas de ' + r.sym + ' tienes.');
+      if (!(r.usd >= 0)) throw new Error(n + 'escribe lo invertido (o el precio promedio) de ' + r.sym + '.');
+    });
+    const out = rows.map((r) => buy(s, { sym: r.sym, usd: r.usd, qty: r.qty, ts: o.ts, note: 'Posición inicial', init: true }));
+    if (isNum(o.cash) && o.cash >= 0 && Math.abs(o.cash - s.cash) > 0.004) setCash(s, o.cash, 'Disponible inicial');
+    return out;
+  }
+
+  /* ---------------- Órdenes de trading (pendientes) ----------------
+     Una orden se activa cuando el precio cruza el objetivo en la dirección guardada en `when`:
+     'below' → precio ≤ objetivo (compra límite, stop-loss); 'above' → precio ≥ objetivo (venta límite, compra stop). */
+  function orderWhen(side, target, price) {
+    if (isNum(price) && price > 0 && isNum(target)) return target <= price ? 'below' : 'above';
+    return side === 'buy' ? 'below' : 'above';
+  }
+  function orderHit(o, low, high) {
+    return o.when === 'below' ? isNum(low) && low <= o.price : isNum(high) && high >= o.price;
+  }
+  /* % que debe moverse el precio actual para llegar al objetivo (negativo = debe bajar). */
+  function orderDistance(o, price) { return isNum(price) && price > 0 ? o.price / price - 1 : NaN; }
+
+  function checkOrder(s, a) {
+    if (!a || !a.sym) throw new Error('Elige una moneda.');
+    if (a.side !== 'buy' && a.side !== 'sell') throw new Error('Elige si es compra o venta.');
+    if (!(a.price > 0)) throw new Error('Escribe el precio objetivo.');
+    if (!(a.qty > 0)) throw new Error(a.side === 'buy' ? 'Escribe los dólares a invertir o las monedas.' : 'Escribe cuántas monedas vas a vender.');
+    if (a.side === 'sell') {
+      const p = s.positions[a.sym];
+      if (!p) throw new Error('No tienes ' + a.sym + ' para vender. Registra primero la posición.');
+      if (a.qty > p.qty + Math.max(EPS, p.qty * 1e-9)) throw new Error('Solo tienes ' + p.qty + ' ' + a.sym + '.');
+    }
+  }
+
+  function addOrder(s, a) {
+    ensureLists(s);
+    checkOrder(s, a);
+    const o = {
+      id: uid(), sym: a.sym, side: a.side, price: a.price, qty: a.qty,
+      usd: isNum(a.usd) && a.usd >= 0 ? a.usd : a.qty * a.price,
+      when: a.when === 'below' || a.when === 'above' ? a.when : orderWhen(a.side, a.price, a.cur),
+      cash: !!a.cash, created: a.created || Date.now(), note: a.note || '',
+    };
+    s.orders.push(o);
+    return o;
+  }
+
+  function updateOrder(s, id, a) {
+    ensureLists(s);
+    const o = s.orders.find((x) => x.id === id);
+    if (!o) throw new Error('La orden ya no existe.');
+    const n = Object.assign({}, o, a);
+    checkOrder(s, n);
+    if (!(isNum(a.usd) && a.usd >= 0)) n.usd = n.qty * n.price;
+    if (!(a.when === 'below' || a.when === 'above')) n.when = orderWhen(n.side, n.price, a.cur);
+    if (n.price !== o.price || n.when !== o.when || n.side !== o.side || n.sym !== o.sym) { delete n.hitAt; delete n.hitPrice; n.created = Date.now(); }
+    delete n.cur;
+    Object.keys(o).forEach((k) => delete o[k]);
+    Object.assign(o, n);
+    return o;
+  }
+
+  function cancelOrder(s, id) {
+    ensureLists(s);
+    const o = s.orders.find((x) => x.id === id);
+    if (!o) return null;
+    s.orders = s.orders.filter((x) => x.id !== id);
+    return o;
+  }
+
+  /* Confirma una orden: se registra como compra o venta al precio objetivo (o el que indiques). */
+  function fillOrder(s, id, a) {
+    ensureLists(s);
+    const o = s.orders.find((x) => x.id === id);
+    if (!o) throw new Error('La orden ya no existe.');
+    const x = a || {};
+    const qty = x.qty > 0 ? x.qty : o.qty;
+    const price = x.price > 0 ? x.price : o.price;
+    const cash = typeof x.cash === 'boolean' ? x.cash : o.cash;
+    const ts = x.ts || Date.now();
+    const note = 'Orden ejecutada' + (o.note ? ' · ' + o.note : '');
+    let e;
+    if (o.side === 'buy') {
+      const usd = x.usd >= 0 ? x.usd : (qty === o.qty && price === o.price ? o.usd : qty * price);
+      if (cash && usd > s.cash + 0.005) throw new Error('Tu disponible (' + s.cash.toFixed(2) + ' USD) no alcanza para ' + usd.toFixed(2) + ' USD. Edita la orden o desmarca «pagar con disponible».');
+      e = buy(s, { sym: o.sym, usd, qty, fromCash: cash, ts, note, order: o.id });
+    } else {
+      const p = s.positions[o.sym];
+      if (!p) throw new Error('Ya no tienes ' + o.sym + ' para vender.');
+      const q = qty > p.qty && qty <= p.qty * (1 + 1e-6) + EPS ? p.qty : qty;
+      if (q > p.qty + Math.max(EPS, p.qty * 1e-9)) throw new Error('Solo tienes ' + p.qty + ' ' + o.sym + '. Edita la orden.');
+      e = sell(s, { sym: o.sym, qty: q, price, toCash: cash, ts, note, order: o.id });
+    }
+    s.orders = s.orders.filter((y) => y.id !== id);
+    return e;
+  }
+
   /* Escenario: valor y G/P de una posición si el precio fuera `target`. */
   function scenario(pos, target) {
     const m = positionMetrics(pos, target);
@@ -254,6 +361,7 @@
 
   return {
     DAY, EPS, PERIODS, isNum, uid, startOfDay, tzParam, periodStats, seriesStats, candlesFromPoints,
-    positionMetrics, totals, buy, sell, edit, remove, setCash, scenario,
+    positionMetrics, totals, buy, sell, edit, remove, setCash, scenario, initPositions,
+    orderWhen, orderHit, orderDistance, addOrder, updateOrder, cancelOrder, fillOrder,
   };
 });

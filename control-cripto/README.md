@@ -6,6 +6,8 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 
 ## Qué hace
 
+- **Carga tus posiciones actuales** de una vez (monedas + USD invertido o precio promedio) y tu disponible USD.
+- **Órdenes de trading**: registra compras o ventas a un precio objetivo (límite, stop, toma de ganancia, stop-loss). La app vigila el precio, también lo que pasó mientras estuvo cerrada, te avisa cuando llega y con **Confirmar** se suman o restan las monedas (con opción de usar tu disponible, que queda reservado).
 - **Registra tus compras** en BTC, ETH, SOL, XRP… (52 monedas listas, cualquier par USDT de Binance y miles más vía CoinGecko).
 - Escribe los **dólares invertidos** y la app **calcula cuántas monedas** tienes con el precio actual (o el que pagaste, o el precio de esa fecha).
 - **Corrige** tus monedas o el monto invertido directamente en la tabla (toca el número con el lápiz) si tu exchange te dio otra cantidad por comisiones.
@@ -14,7 +16,7 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 - **Mínimos y máximos** de Hoy, 7 días, 30 días y 1 año, con % de variación, cuánto está sobre el mínimo y bajo el máximo.
 - **Detalle por moneda**: gráfico de precio con tu precio promedio, punto de equilibrio y escenarios (si vuelve al máximo / cae al mínimo).
 - Ventas con **costo promedio** y ganancia realizada, historial de movimientos, **Deshacer**.
-- Exporta a **Excel (CSV)** y respaldo **JSON** (importar/exportar), modo oscuro, ocultar montos (tecla **P**), nueva compra (**N**), actualizar (**R**).
+- Exporta a **Excel (CSV)** y respaldo **JSON** (importar/exportar), modo oscuro, ocultar montos (tecla **P**), nueva compra (**N**), nueva orden (**O**), actualizar (**R**).
 - Funciona en el celular (se puede instalar como app desde el navegador).
 
 ## Privacidad

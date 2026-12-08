@@ -8,7 +8,7 @@
   const isNum = calc.isNum;
 
   const blank = () => ({
-    v: 1, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], demo: false, created: Date.now(),
+    v: 1, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], orders: [], demo: false, created: Date.now(),
   });
   const DEFAULT_PREFS = {
     theme: 'auto', numStyle: 'en', rangeTab: 'all', privacy: false, sort: { key: 'value', dir: -1 },
@@ -66,8 +66,19 @@
       id: String(h.id || calc.uid()), ts: num(h.ts, Date.now()), type: String(h.type).slice(0, 12),
       sym: cleanSym(h.sym), qty: num(h.qty, NaN), usd: num(h.usd, NaN), price: num(h.price, NaN),
       pnl: num(h.pnl, NaN), cost: num(h.cost, NaN), cash: num(h.cash, 0), note: String(h.note || '').slice(0, 200),
+      init: !!h.init, closed: !!h.closed, order: h.order ? String(h.order).slice(0, 40) : undefined,
       from: h.from && typeof h.from === 'object' ? h.from : undefined, to: h.to && typeof h.to === 'object' ? h.to : undefined,
     })) : [];
+    s.orders = Array.isArray(raw.orders) ? raw.orders.filter((o) => o && typeof o === 'object').slice(0, 500).map((o) => {
+      const r = {
+        id: String(o.id || calc.uid()).slice(0, 40), sym: cleanSym(o.sym), side: o.side === 'sell' ? 'sell' : 'buy',
+        price: num(o.price, NaN), qty: num(o.qty, NaN), usd: num(o.usd, NaN), when: o.when === 'above' ? 'above' : 'below',
+        cash: !!o.cash, created: num(o.created, Date.now()), note: String(o.note || '').slice(0, 200),
+      };
+      if (isNum(num(o.hitAt, NaN))) { r.hitAt = num(o.hitAt, NaN); r.hitPrice = num(o.hitPrice, r.price); }
+      if (!isNum(r.usd)) r.usd = r.qty * r.price;
+      return r;
+    }).filter((o) => o.sym && o.price > 0 && o.qty > 0) : [];
     return s;
   }
 
@@ -103,6 +114,14 @@
     return res;
   }
 
+  /* Cambio automático (p. ej. marcar una orden como alcanzada): se guarda sin entrar a Deshacer. */
+  function patch(fn) {
+    const res = fn(state);
+    save();
+    emit('state');
+    return res;
+  }
+
   function undo() {
     const u = undoStack.pop();
     if (!u) return null;
@@ -126,6 +145,7 @@
   function tracked() {
     const set = new Set(Object.keys(state.positions));
     for (const s of state.watch) set.add(s);
+    for (const o of state.orders || []) set.add(o.sym);
     return [...set];
   }
 
@@ -183,7 +203,7 @@
   }
 
   CC.store = {
-    load, save, commit, undo, canUndo: () => undoStack.length > 0, on: (fn) => listeners.add(fn),
+    load, save, commit, patch, undo, canUndo: () => undoStack.length > 0, on: (fn) => listeners.add(fn),
     get state() { return state; }, get prefs() { return prefs; }, setPref,
     coinMeta, addCoin, tracked, exportJSON, importJSON, reset, loadDemo, storageOk: () => storageOk, cleanSym,
   };

@@ -274,7 +274,7 @@ main { max-width: var(--max); margin: 0 auto; padding: 18px max(4vw, 16px) 40px;
 .badge { display: inline-grid; place-items: center; font-size: 11px; font-weight: 750; color: #fff; letter-spacing: -.02em; }
 .coin .nm { display: grid; line-height: 1.25; }
 .coin .nm b { font-weight: 650; font-size: 14.5px; }
-.coin .nm span { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; min-width: 64px; }
+.coin .nm > span { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; min-width: 64px; }
 .coin { flex-shrink: 0; }
 .src-tag { font-size: 10.5px; font-weight: 650; color: var(--warn); margin-left: 4px; }
 
@@ -514,3 +514,55 @@ body.privacy .pv { filter: blur(7px); user-select: none; }
   .top, .acts, footer, .btn, .seg { display: none !important; }
   body { background: #fff; }
 }
+
+/* ---------- Órdenes de trading ---------- */
+.side-seg { width: 100%; }
+.side-seg button { flex: 1 1 0; min-height: 40px; font-size: 14px; }
+.side-seg button[data-side="buy"][aria-pressed="true"] { color: var(--up); }
+.side-seg button[data-side="sell"][aria-pressed="true"] { color: var(--down); }
+.ord-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); color: var(--ink-2); white-space: nowrap; }
+.ord-state.hit { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.ord-state.hit::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
+.pcard.ord-hit { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.ord-dist { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ord-tag { font-size: 10.5px; font-weight: 700; color: var(--warn); margin-left: 4px; }
+.ord-tag.hit { color: #fff; background: var(--warn); padding: 0 5px; border-radius: 6px; }
+.ord-cards { display: none; padding: 0 12px 12px; gap: 10px; }
+.ord-acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+.btn.ok { background: var(--up); border-color: var(--up); color: #fff; }
+.btn.ok:hover { background: color-mix(in srgb, var(--up) 85%, #000); }
+.ord-empty { padding: 18px 18px 22px; display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; color: var(--ink-2); font-size: 14px; }
+.ord-empty p { max-width: 640px; }
+
+/* ---------- Posiciones iniciales ---------- */
+.modal.wide { width: min(760px, calc(100vw - 24px)); }
+.init-rows { display: grid; gap: 10px; }
+.init-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 8px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.init-row .field input { background: var(--panel); }
+.init-row .field > label { font-size: 12px; }
+.init-row .coin-picked { padding: 6px 8px; min-height: 44px; background: var(--panel); }
+.init-row .coin-picked .coin img, .init-row .coin-picked .coin .badge { width: 26px; height: 26px; }
+.init-row .rm { margin-top: 22px; }
+.init-row .row-hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-2); min-height: 1em; }
+.init-row .row-hint b { color: var(--ink); }
+.init-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) {
+  .ord-table { display: none; }
+  .ord-cards { display: grid; }
+  .init-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; }
+  .init-row .init-coin { grid-column: 1 / -1; }
+  .init-row .rm { grid-row: 1; grid-column: 3; margin-top: 0; }
+  .init-row .init-coin { grid-column: 1 / 3; }
+  .init-extra { grid-template-columns: 1fr; }
+}
+.pnl { min-width: max-content; }
+.ord-tag { display: inline-grid; place-items: center; min-width: 16px; height: 16px; font-size: 11px; line-height: 1; vertical-align: 1px; }
+.ord-tag.hit { border-radius: 50%; padding: 0; }
+.ord-table .type-tag { font-size: 11px; padding: 1px 7px; margin-left: 4px; vertical-align: 1px; }
+.ord-table .coin .nm > span { max-width: 130px; }
+.ord-table td:last-child { width: 1%; }
+.ptable .tbl td, .ptable .tbl th { padding-left: 9px; padding-right: 9px; }
+.ptable .tbl th:first-child, .ptable .tbl td:first-child { padding-left: 18px; }
+.ptable .tbl th:last-child, .ptable .tbl td:last-child { padding-right: 18px; }

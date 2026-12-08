@@ -96,3 +96,60 @@ test('formato y lectura de números', () => {
   near(fmt.parse('1.234,56'), 1234.56);
   near(fmt.parse('0,5'), 0.5);
 });
+
+test('posiciones iniciales: varias a la vez y disponible', () => {
+  const s = fresh();
+  calc.initPositions(s, [{ sym: 'BTC', qty: 0.05, usd: 3000 }, { sym: 'ETH', qty: 1.2, usd: 2400 }], { cash: 750 });
+  near(s.positions.BTC.qty, 0.05);
+  near(s.positions.ETH.invested, 2400);
+  near(s.cash, 750);
+  assert.ok(s.history.some((h) => h.init && h.sym === 'BTC'));
+  assert.throws(() => calc.initPositions(s, [{ sym: 'SOL', qty: 1, usd: 1 }, { sym: 'SOL', qty: 2, usd: 2 }]), /dos veces/);
+  assert.throws(() => calc.initPositions(s, [{ sym: 'ADA', qty: 0, usd: 1 }]));
+});
+
+test('orden de compra límite: se activa al bajar y suma monedas al confirmar', () => {
+  const s = fresh();
+  const o = calc.addOrder(s, { sym: 'BTC', side: 'buy', price: 50000, qty: 0.004, usd: 200, cash: true, cur: 52000 });
+  assert.equal(o.when, 'below');
+  assert.equal(calc.orderHit(o, 50500, 50500), false);
+  assert.equal(calc.orderHit(o, 49990, 49990), true);
+  near(calc.orderDistance(o, 52000), 50000 / 52000 - 1);
+  const e = calc.fillOrder(s, o.id, {});
+  assert.equal(e.type, 'buy');
+  near(s.positions.BTC.qty, 0.004);
+  near(s.positions.BTC.invested, 200);
+  near(s.cash, 800);
+  assert.equal(s.orders.length, 0);
+});
+
+test('orden de venta (toma de ganancia) y stop-loss', () => {
+  const s = fresh();
+  calc.buy(s, { sym: 'ETH', usd: 2000, qty: 1 });
+  const tp = calc.addOrder(s, { sym: 'ETH', side: 'sell', price: 2600, qty: 0.5, cash: true, cur: 2400 });
+  const sl = calc.addOrder(s, { sym: 'ETH', side: 'sell', price: 1800, qty: 0.5, cur: 2400 });
+  assert.equal(tp.when, 'above');
+  assert.equal(sl.when, 'below');
+  const e = calc.fillOrder(s, tp.id, {});
+  near(e.pnl, 300);
+  near(s.cash, 2300);
+  near(s.positions.ETH.qty, 0.5);
+  assert.throws(() => calc.addOrder(s, { sym: 'ETH', side: 'sell', price: 3000, qty: 5 }));
+  assert.throws(() => calc.addOrder(s, { sym: 'DOGE', side: 'sell', price: 1, qty: 5 }));
+});
+
+test('orden: sin disponible suficiente no se confirma; editar reinicia la alerta', () => {
+  const s = fresh();
+  s.cash = 100;
+  const o = calc.addOrder(s, { sym: 'SOL', side: 'buy', price: 50, qty: 4, usd: 200, cash: true, cur: 60 });
+  assert.throws(() => calc.fillOrder(s, o.id, {}), /no alcanza/);
+  s.orders[0].hitAt = Date.now();
+  calc.updateOrder(s, o.id, { sym: 'SOL', side: 'buy', price: 45, qty: 2, usd: 90, cash: true, note: '', cur: 60 });
+  assert.equal(s.orders[0].hitAt, undefined);
+  near(s.orders[0].usd, 90);
+  calc.fillOrder(s, o.id, {});
+  near(s.cash, 10);
+  calc.addOrder(s, { sym: 'SOL', side: 'buy', price: 40, qty: 1, cur: 50 });
+  assert.equal(calc.cancelOrder(s, s.orders[0].id).sym, 'SOL');
+  assert.equal(s.orders.length, 0);
+});

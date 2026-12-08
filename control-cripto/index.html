@@ -51,7 +51,7 @@
         <div class="kpi"><p class="kpi-l">Valor en cripto</p><p class="kpi-v pv" data-k="cryptoVal">$0.00</p><p class="kpi-d" data-k="npos">Sin posiciones</p></div>
         <div class="kpi"><p class="kpi-l">Total invertido</p><p class="kpi-v pv" data-k="invested">$0.00</p><p class="kpi-d">Costo de tus compras</p></div>
         <div class="kpi"><p class="kpi-l">Ganancia / pérdida</p><p class="kpi-v pv" data-k="pnl">$0.00</p><p class="kpi-d"><span data-k="pnlPct">—</span> sobre lo invertido</p></div>
-        <div class="kpi"><p class="kpi-l">Disponible USD</p><div class="kpi-v" id="cash-slot"></div><p class="kpi-d">Efectivo para comprar</p></div>
+        <div class="kpi"><p class="kpi-l">Disponible USD</p><div class="kpi-v" id="cash-slot"></div><p class="kpi-d" data-k="cashSub">Efectivo para comprar</p></div>
       </div>
     </div>
     <div class="card alloc" id="alloc" aria-label="Distribución del portafolio"></div>
@@ -63,9 +63,21 @@
       <span class="sub" id="pos-count"></span>
       <span class="grow"></span>
       <label class="search" id="pos-search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="pos-q" type="search" placeholder="Filtrar monedas" aria-label="Filtrar posiciones" autocomplete="off"></label>
+      <button class="btn" id="btn-init" type="button"></button>
       <button class="btn primary" id="btn-buy" type="button"></button>
     </div>
     <div id="pos-body"></div>
+  </section>
+
+  <section class="card" id="sec-ord" aria-labelledby="ord-title">
+    <div class="card-h">
+      <h2 id="ord-title">Órdenes de trading</h2>
+      <span class="sub" id="ord-sub">Compra o venta a un precio objetivo: cuando llegue, solo confirmas</span>
+      <span class="grow"></span>
+      <button class="btn" id="btn-notify" type="button" hidden></button>
+      <button class="btn primary" id="btn-order" type="button"></button>
+    </div>
+    <div id="ord-body"></div>
   </section>
 
   <section class="card" id="sec-rng" aria-labelledby="rng-title">
@@ -97,7 +109,7 @@
 
 <footer>
   <p>Precios en vivo de <a href="https://www.binance.com/es" target="_blank" rel="noopener">Binance</a> (pares USDT; 1 USDT ≈ 1 USD) y <a href="https://www.coingecko.com/es" target="_blank" rel="noopener">CoinGecko</a> como respaldo. Tus datos se guardan solo en este navegador: usa <b>Ajustes → Exportar respaldo</b> para no perderlos.</p>
-  <p>Atajos: <kbd>N</kbd> nueva compra · <kbd>P</kbd> ocultar montos · <kbd>R</kbd> actualizar. Esta app es una herramienta de seguimiento, no una recomendación de inversión.</p>
+  <p>Atajos: <kbd>N</kbd> nueva compra · <kbd>O</kbd> nueva orden · <kbd>P</kbd> ocultar montos · <kbd>R</kbd> actualizar. Esta app es una herramienta de seguimiento, no una recomendación de inversión.</p>
 </footer>
 
 <!-- Compra -->
@@ -224,6 +236,88 @@
       <p class="form-err" id="watch-err" role="alert"></p>
     </div>
     <div class="modal-f"><button type="button" class="btn ghost" data-close>Cerrar</button></div>
+  </form>
+</dialog>
+
+<!-- Orden de trading -->
+<dialog id="dlg-order" class="modal" aria-labelledby="order-title">
+  <form id="form-order" novalidate>
+    <div class="modal-h"><h2 id="order-title">Nueva orden</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <div class="seg side-seg" id="order-side" role="group" aria-label="Tipo de orden">
+        <button type="button" data-side="buy" aria-pressed="true">Compra</button>
+        <button type="button" data-side="sell" aria-pressed="false">Venta</button>
+      </div>
+      <div class="field" id="order-coin-field">
+        <label for="order-coin">Moneda</label>
+        <div class="combo">
+          <input id="order-coin" type="text" autocomplete="off" spellcheck="false" placeholder="Busca: BTC, Ethereum, Solana…" role="combobox" aria-expanded="false" aria-controls="order-coin-list" aria-autocomplete="list">
+          <ul id="order-coin-list" role="listbox" hidden></ul>
+        </div>
+        <div class="chips" id="order-quick"></div>
+      </div>
+      <div class="coin-picked" id="order-picked" hidden></div>
+      <div class="field">
+        <label for="order-price">Precio objetivo (USD)<span class="tag-calc" data-calc="price" hidden>calculado</span></label>
+        <div class="input-row"><input id="order-price" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="link-btn" id="order-live">Precio actual</button></div>
+        <div class="pct-chips" id="order-pcts"></div>
+        <small class="hint" id="order-price-hint"></small>
+      </div>
+      <div class="field">
+        <label for="order-usd" id="order-usd-l">Dólares a invertir (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
+        <input id="order-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 200">
+        <small class="hint" id="order-usd-hint"></small>
+      </div>
+      <div class="field">
+        <label for="order-qty" id="order-qty-l">Monedas<span class="tag-calc" data-calc="qty" hidden>calculado</span></label>
+        <input id="order-qty" type="text" inputmode="decimal" autocomplete="off">
+        <div class="pct-chips" id="order-qpcts" hidden>
+          <button type="button" class="chip-btn plain" data-qpct="0.25">25%</button>
+          <button type="button" class="chip-btn plain" data-qpct="0.5">50%</button>
+          <button type="button" class="chip-btn plain" data-qpct="0.75">75%</button>
+          <button type="button" class="chip-btn plain" data-qpct="1">Todo</button>
+        </div>
+        <small class="hint" id="order-qty-hint"></small>
+      </div>
+      <label class="check"><input type="checkbox" id="order-cash"><span id="order-cash-l">Pagar con mi disponible USD al confirmar</span></label>
+      <div class="field">
+        <label for="order-note">Nota (opcional)</label>
+        <input id="order-note" type="text" maxlength="120" placeholder="Ej. orden límite en Binance, toma de ganancia">
+      </div>
+      <div class="summary" id="order-summary"></div>
+      <p class="form-err" id="order-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary" id="order-submit">Guardar orden</button></div>
+  </form>
+</dialog>
+
+<!-- Posiciones iniciales -->
+<dialog id="dlg-init" class="modal wide" aria-labelledby="init-title">
+  <form id="form-init" novalidate>
+    <div class="modal-h"><h2 id="init-title">Cargar mis posiciones</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <p class="muted small">Ingresa las monedas que ya tienes. Si sabes el total que invertiste úsalo; si no, el precio promedio al que compraste. Puedes corregir todo después.</p>
+      <div class="radio-row" id="init-mode" role="radiogroup" aria-label="Dato que conozco">
+        <label><input type="radio" name="init-mode" value="usd" checked> Sé los USD invertidos</label>
+        <label><input type="radio" name="init-mode" value="avg"> Sé el precio promedio</label>
+      </div>
+      <div class="init-rows" id="init-rows"></div>
+      <div class="chips" id="init-quick"></div>
+      <div><button type="button" class="btn sm" id="init-add"></button></div>
+      <div class="init-extra">
+        <div class="field">
+          <label for="init-cash">Mi disponible USD (efectivo para comprar)</label>
+          <input id="init-cash" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+        </div>
+        <div class="field">
+          <label for="init-date">Fecha de compra (opcional)</label>
+          <input id="init-date" type="datetime-local">
+        </div>
+      </div>
+      <div class="summary" id="init-summary"></div>
+      <p class="form-err" id="init-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Guardar posiciones</button></div>
   </form>
 </dialog>
 

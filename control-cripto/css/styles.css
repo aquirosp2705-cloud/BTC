@@ -633,3 +633,7 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
   #sec-pos { order: 2; }
   #alloc { order: 3; }
 }
+
+/* Precio actual de cada moneda en Mis posiciones: más grande y resaltado */
+#sec-pos .live-price { font-size: 17px; font-weight: 750; color: var(--accent); background: var(--accent-soft); padding: 2px 7px; margin: -2px -2px; border-radius: 7px; }
+#sec-pos .pcard-h .live-price { font-size: 20px; }

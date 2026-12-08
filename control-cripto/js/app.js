@@ -1276,18 +1276,22 @@
   function winShortcut() {
     const url = appUrl();
     const chrome = browserKind() === 'chrome';
-    const exe = chrome ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-    const cmd = '"' + exe + '" --app=' + url;
     const code = (t) => '<span class="copy-row"><code>' + esc(t) + '</code><button type="button" class="btn sm" data-act="copytxt" data-copy="' + esc(t) + '">Copiar</button></span>';
-    return '<div class="install-planb"><p><b>¿No te deja instalar o no aparece la opción?</b> (pasa en laptops del trabajo). Crea el ícono con Windows: funciona siempre y no pide permisos.</p>' + ol([
+    const app = (exe) => code('"' + exe + '" --app=' + url);
+    const target = chrome
+      ? 'En «Escriba la ubicación del elemento» pega esto (abre la app en su propia ventana, con Chrome y tus mismos datos):' + app('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') +
+        '<span class="muted">Si al pulsar <b>Siguiente</b> Windows dice que no encuentra el archivo, prueba con esta (Chrome instalado solo para tu usuario):</span>' + app('%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe') +
+        '<span class="muted">¿Tampoco? En Chrome abre <b>chrome://version</b>, copia la «Ruta del ejecutable» y úsala entre comillas, seguida de <code>--app=' + esc(url) + '</code>. O pega solo la dirección (abre la app como pestaña de Chrome):</span>' + code(url)
+      : 'En «Escriba la ubicación del elemento» pega esto (abre la app en su propia ventana, con Edge y tus mismos datos):' + app('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe') +
+        '<span class="muted">Si al pulsar <b>Siguiente</b> Windows dice que no encuentra el archivo, pega solo la dirección (abre la app como pestaña del navegador):</span>' + code(url);
+    return '<div class="install-planb"><p><b>¿No te deja instalar o no aparece la opción?</b> (pasa en laptops del trabajo). Crea el ícono con Windows; no pide permisos de administrador.</p>' + ol([
       '<a class="btn sm" href="icons/control-cripto.ico" download="Control Cripto.ico">Descargar el ícono</a> y muévelo de Descargas a <b>Documentos</b> (para que no se borre).',
       'En el escritorio: clic derecho → <b>Nuevo</b> → <b>Acceso directo</b>.',
-      'En «Escriba la ubicación del elemento» pega esto (abre la app en su propia ventana, con ' + (chrome ? 'Chrome' : 'Edge') + ' y tus mismos datos):' + code(cmd) +
-        '<span class="muted">Si al pulsar Siguiente Windows dice que no encuentra el archivo, pega en cambio solo la dirección (abre la app como pestaña del navegador):</span>' + code(url),
+      target,
       '<b>Siguiente</b> → nombre: <b>Control Cripto</b> → <b>Finalizar</b>.',
       'Para poner el ícono: clic derecho en el acceso directo → <b>Propiedades</b> → <b>Cambiar icono…</b> → <b>Examinar…</b> → elige <b>Control Cripto.ico</b> en Documentos → <b>Aceptar</b> → <b>Aceptar</b>.',
       'Opcional, para la barra de tareas: clic derecho en el ícono → <b>Anclar a la barra de tareas</b> (en Windows 11 primero «Mostrar más opciones»).',
-    ]) + '</div>';
+    ]) + '<p class="muted"><b>Si Windows no te deja crear accesos directos en el escritorio:</b> arrastra el ícono que está a la izquierda de la dirección hasta el escritorio; o guárdala en la barra de favoritos (<b>Ctrl+D</b>) y, para que ' + (chrome ? 'Chrome' : 'el navegador') + ' la abra solo al iniciar: <b>Configuración</b> → <b>Al iniciar</b> → <b>Abrir una página específica o un conjunto de páginas</b> → <b>Agregar una página nueva</b> → pega la dirección.</p></div>';
   }
   function installHow() {
     const how = installSteps();

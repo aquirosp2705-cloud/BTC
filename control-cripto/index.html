@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Control Cripto · mi portafolio</title>
+<meta name="description" content="Controla tus inversiones en criptomonedas: dólares invertidos, monedas, disponible en USD, ganancia o pérdida en vivo y precios mínimos y máximos de hoy, 7 días, 30 días y 1 año.">
+<meta name="theme-color" content="#070d1a">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/styles.css">
+<script>
+  (function () {
+    try {
+      var p = JSON.parse(localStorage.getItem('cc:prefs:v1') || '{}');
+      if (p.theme === 'dark' || p.theme === 'light') document.documentElement.setAttribute('data-theme', p.theme);
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="./" aria-label="Control Cripto, inicio">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M7 21.5l5.2-6 4.3 3.8L25 9.5" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="9.5" r="2.4" fill="var(--accent-ink)"/></svg>
+      <span>Control <b>Cripto</b></span>
+    </a>
+    <div class="status" id="status" role="status" data-s="loading"><span class="dot"></span><span class="st-text">Cargando precios…</span><span class="st-time"></span></div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btn-privacy" type="button" aria-pressed="false" title="Ocultar montos (P)" aria-label="Ocultar montos"></button>
+      <button class="icon-btn" id="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema"></button>
+      <button class="icon-btn" id="btn-refresh" type="button" title="Actualizar precios (R)" aria-label="Actualizar precios"></button>
+      <button class="icon-btn" id="btn-settings" type="button" title="Ajustes y respaldo" aria-label="Ajustes y respaldo"></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="banners"></div>
+
+  <section class="hero" aria-label="Resumen del portafolio">
+    <div class="card hero-main">
+      <div>
+        <p class="hero-label">Valor total del portafolio <span class="demo-tag" id="demo-tag" hidden>Datos de ejemplo</span></p>
+        <p class="hero-fig pv" data-k="total">$0.00</p>
+        <div class="hero-delta"><span class="chip pv" data-k="dayChip">—</span><span class="muted">hoy, desde las 00:00</span></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><p class="kpi-l">Valor en cripto</p><p class="kpi-v pv" data-k="cryptoVal">$0.00</p><p class="kpi-d" data-k="npos">Sin posiciones</p></div>
+        <div class="kpi"><p class="kpi-l">Total invertido</p><p class="kpi-v pv" data-k="invested">$0.00</p><p class="kpi-d">Costo de tus compras</p></div>
+        <div class="kpi"><p class="kpi-l">Ganancia / pérdida</p><p class="kpi-v pv" data-k="pnl">$0.00</p><p class="kpi-d"><span data-k="pnlPct">—</span> sobre lo invertido</p></div>
+        <div class="kpi"><p class="kpi-l">Disponible USD</p><div class="kpi-v" id="cash-slot"></div><p class="kpi-d">Efectivo para comprar</p></div>
+      </div>
+    </div>
+    <div class="card alloc" id="alloc" aria-label="Distribución del portafolio"></div>
+  </section>
+
+  <section class="card" id="sec-pos" aria-labelledby="pos-title">
+    <div class="card-h">
+      <h2 id="pos-title">Mis posiciones</h2>
+      <span class="sub" id="pos-count"></span>
+      <span class="grow"></span>
+      <label class="search" id="pos-search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="pos-q" type="search" placeholder="Filtrar monedas" aria-label="Filtrar posiciones" autocomplete="off"></label>
+      <button class="btn primary" id="btn-buy" type="button"></button>
+    </div>
+    <div id="pos-body"></div>
+  </section>
+
+  <section class="card" id="sec-rng" aria-labelledby="rng-title">
+    <div class="card-h">
+      <h2 id="rng-title">Mínimos y máximos</h2>
+      <span class="sub">Precio más bajo, más alto y variación por periodo</span>
+      <span class="grow"></span>
+      <div class="seg" id="rng-tabs" role="group" aria-label="Periodo">
+        <button type="button" data-tab="all">Todos</button>
+        <button type="button" data-tab="d0">Hoy</button>
+        <button type="button" data-tab="d7">7 días</button>
+        <button type="button" data-tab="d30">30 días</button>
+        <button type="button" data-tab="d365">1 año</button>
+      </div>
+      <button class="btn" id="btn-watch" type="button"></button>
+    </div>
+    <div id="rng-body"></div>
+    <p class="rng-note" id="rng-note"></p>
+  </section>
+
+  <section class="card" id="sec-hist" aria-labelledby="hist-title">
+    <div class="card-h">
+      <h2 id="hist-title">Movimientos</h2>
+      <span class="sub">Ganancia realizada por ventas: <b class="pv" data-k="realized">$0.00</b></span>
+    </div>
+    <div id="hist-body"></div>
+  </section>
+</main>
+
+<footer>
+  <p>Precios en vivo de <a href="https://www.binance.com/es" target="_blank" rel="noopener">Binance</a> (pares USDT; 1 USDT ≈ 1 USD) y <a href="https://www.coingecko.com/es" target="_blank" rel="noopener">CoinGecko</a> como respaldo. Tus datos se guardan solo en este navegador: usa <b>Ajustes → Exportar respaldo</b> para no perderlos.</p>
+  <p>Atajos: <kbd>N</kbd> nueva compra · <kbd>P</kbd> ocultar montos · <kbd>R</kbd> actualizar. Esta app es una herramienta de seguimiento, no una recomendación de inversión.</p>
+</footer>
+
+<!-- Compra -->
+<dialog id="dlg-buy" class="modal" aria-labelledby="buy-title">
+  <form id="form-buy" novalidate>
+    <div class="modal-h"><h2 id="buy-title">Agregar compra</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <div class="field" id="buy-coin-field">
+        <label for="buy-coin">Moneda</label>
+        <div class="combo">
+          <input id="buy-coin" type="text" autocomplete="off" spellcheck="false" placeholder="Busca: BTC, Ethereum, Solana…" role="combobox" aria-expanded="false" aria-controls="buy-coin-list" aria-autocomplete="list">
+          <ul id="buy-coin-list" role="listbox" hidden></ul>
+        </div>
+        <div class="chips" id="buy-quick"></div>
+      </div>
+      <div class="coin-picked" id="buy-picked" hidden></div>
+      <div class="field">
+        <label for="buy-usd">Dólares invertidos (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
+        <input id="buy-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500">
+        <small class="hint" id="buy-usd-hint"></small>
+      </div>
+      <div class="field">
+        <label for="buy-price">Precio de compra por moneda (USD)<span class="tag-calc" data-calc="price" hidden>calculado</span></label>
+        <div class="input-row"><input id="buy-price" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="link-btn" id="buy-live">Usar precio actual</button></div>
+        <small class="hint" id="buy-price-hint"></small>
+      </div>
+      <div class="field">
+        <label for="buy-qty">Monedas recibidas<span class="tag-calc" data-calc="qty" hidden>calculado</span></label>
+        <input id="buy-qty" type="text" inputmode="decimal" autocomplete="off">
+        <small class="hint" id="buy-qty-hint">Se calcula sola. Si tu exchange te dio otra cantidad (por comisiones), escríbela aquí.</small>
+      </div>
+      <div class="field">
+        <label for="buy-date">Fecha de la compra</label>
+        <input id="buy-date" type="datetime-local">
+      </div>
+      <label class="check"><input type="checkbox" id="buy-fromcash"><span>Pagar con mi disponible USD (<span class="pv" data-k="cash">$0.00</span>)</span></label>
+      <div class="summary" id="buy-summary"></div>
+      <p class="form-err" id="buy-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Agregar compra</button></div>
+  </form>
+</dialog>
+
+<!-- Venta -->
+<dialog id="dlg-sell" class="modal" aria-labelledby="sell-title">
+  <form id="form-sell" novalidate>
+    <div class="modal-h"><h2 id="sell-title">Vender</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <div class="coin-picked" id="sell-picked"></div>
+      <div class="field">
+        <label for="sell-qty">Cantidad a vender<span class="tag-calc" data-calc="qty" hidden>calculado</span></label>
+        <input id="sell-qty" type="text" inputmode="decimal" autocomplete="off">
+        <div class="pct-chips" id="sell-pcts">
+          <button type="button" class="chip-btn plain" data-pct="0.25">25%</button>
+          <button type="button" class="chip-btn plain" data-pct="0.5">50%</button>
+          <button type="button" class="chip-btn plain" data-pct="0.75">75%</button>
+          <button type="button" class="chip-btn plain" data-pct="1">Todo</button>
+        </div>
+        <small class="hint" id="sell-qty-hint"></small>
+      </div>
+      <div class="field">
+        <label for="sell-price">Precio de venta (USD)<span class="tag-calc" data-calc="price" hidden>calculado</span></label>
+        <div class="input-row"><input id="sell-price" type="text" inputmode="decimal" autocomplete="off"><button type="button" class="link-btn" id="sell-live">Usar precio actual</button></div>
+        <small class="hint" id="sell-price-hint"></small>
+      </div>
+      <div class="field">
+        <label for="sell-usd">Total recibido (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
+        <input id="sell-usd" type="text" inputmode="decimal" autocomplete="off">
+        <small class="hint" id="sell-usd-hint"></small>
+      </div>
+      <div class="field">
+        <label for="sell-date">Fecha de la venta</label>
+        <input id="sell-date" type="datetime-local">
+      </div>
+      <label class="check"><input type="checkbox" id="sell-tocash"><span>Sumar lo recibido a mi disponible USD</span></label>
+      <div class="summary" id="sell-summary"></div>
+      <p class="form-err" id="sell-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Registrar venta</button></div>
+  </form>
+</dialog>
+
+<!-- Corregir posición -->
+<dialog id="dlg-edit" class="modal" aria-labelledby="edit-title">
+  <form id="form-edit" novalidate>
+    <div class="modal-h"><h2 id="edit-title">Corregir posición</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <div class="coin-picked" id="edit-picked"></div>
+      <div class="field">
+        <label for="edit-qty">Monedas que tengo</label>
+        <input id="edit-qty" type="text" inputmode="decimal" autocomplete="off">
+        <small class="hint" id="edit-qty-hint"></small>
+      </div>
+      <div class="field">
+        <label for="edit-inv">Dólares invertidos (costo total)</label>
+        <input id="edit-inv" type="text" inputmode="decimal" autocomplete="off">
+        <small class="hint" id="edit-inv-hint"></small>
+      </div>
+      <div class="field">
+        <label for="edit-note">Motivo (opcional)</label>
+        <input id="edit-note" type="text" maxlength="120" placeholder="Ej. comisión del exchange, recompensa de staking">
+      </div>
+      <div class="summary" id="edit-summary"></div>
+      <p class="form-err" id="edit-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Guardar corrección</button></div>
+  </form>
+</dialog>
+
+<!-- Seguir moneda -->
+<dialog id="dlg-watch" class="modal" aria-labelledby="watch-title">
+  <form id="form-watch" novalidate>
+    <div class="modal-h"><h2 id="watch-title">Seguir una moneda</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <p class="muted">Aparecerá en «Mínimos y máximos» aunque no tengas posición.</p>
+      <div class="field">
+        <label for="watch-coin">Moneda</label>
+        <div class="combo">
+          <input id="watch-coin" type="text" autocomplete="off" spellcheck="false" placeholder="Busca: BTC, Ethereum, Kaspa…" role="combobox" aria-expanded="false" aria-controls="watch-coin-list" aria-autocomplete="list">
+          <ul id="watch-coin-list" role="listbox" hidden></ul>
+        </div>
+        <div class="chips" id="watch-quick"></div>
+      </div>
+      <p class="form-err" id="watch-err" role="alert"></p>
+    </div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cerrar</button></div>
+  </form>
+</dialog>
+
+<!-- Confirmación -->
+<dialog id="dlg-confirm" class="modal" aria-labelledby="confirm-title">
+  <form id="form-confirm" novalidate>
+    <div class="modal-h"><h2 id="confirm-title">¿Seguro?</h2></div>
+    <div class="modal-b"><p id="confirm-text"></p></div>
+    <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn danger" id="confirm-ok">Confirmar</button></div>
+  </form>
+</dialog>
+
+<!-- Ajustes -->
+<dialog id="dlg-settings" class="modal" aria-labelledby="settings-title">
+  <div class="modal-in">
+    <div class="modal-h"><h2 id="settings-title">Ajustes y respaldo</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar"></button></div>
+    <div class="modal-b">
+      <div class="settings-sec">
+        <h3>Tema</h3>
+        <div class="radio-row" id="set-theme">
+          <label><input type="radio" name="theme" value="auto"> Automático</label>
+          <label><input type="radio" name="theme" value="dark"> Oscuro</label>
+          <label><input type="radio" name="theme" value="light"> Claro</label>
+        </div>
+      </div>
+      <div class="settings-sec">
+        <h3>Formato de números</h3>
+        <div class="radio-row" id="set-num">
+          <label><input type="radio" name="num" value="en"> 1,234.56</label>
+          <label><input type="radio" name="num" value="es"> 1.234,56</label>
+        </div>
+      </div>
+      <div class="settings-sec">
+        <h3>Respaldo de tus datos</h3>
+        <p class="muted small">Tus posiciones viven en este navegador. Exporta un respaldo para pasarlas a otro equipo o celular, o para no perderlas si borras el navegador.</p>
+        <div class="btn-grid">
+          <button type="button" class="btn" id="set-export"></button>
+          <button type="button" class="btn" id="set-copy"></button>
+          <button type="button" class="btn" id="set-import"></button>
+          <button type="button" class="btn" id="set-csv"></button>
+          <input type="file" id="set-file" accept="application/json,.json" hidden>
+        </div>
+      </div>
+      <div class="settings-sec">
+        <h3>Datos</h3>
+        <div class="btn-grid">
+          <button type="button" class="btn" id="set-demo">Cargar datos de ejemplo</button>
+          <button type="button" class="btn danger" id="set-reset">Borrar todo</button>
+        </div>
+      </div>
+      <div class="settings-sec">
+        <h3>Cómo se calcula</h3>
+        <p class="muted small">Ganancia/pérdida = valor actual (monedas × precio) − dólares invertidos. Precio promedio = invertido ÷ monedas. Al vender se descuenta el costo promedio y la diferencia va a «ganancia realizada». Los mínimos y máximos usan velas diarias en tu zona horaria; «Hoy» empieza a las 00:00.</p>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Detalle de moneda -->
+<dialog id="dlg-detail" class="sheet" aria-label="Detalle de la moneda"><div class="sheet-in" id="detail-in"></div></dialog>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script src="js/format.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/coins.js"></script>
+<script src="js/store.js"></script>
+<script src="js/api.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

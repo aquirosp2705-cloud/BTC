@@ -1,0 +1,1330 @@
+/* Interfaz: resumen, posiciones, mínimos/máximos, movimientos, formularios y detalle. */
+(function (CC) {
+  'use strict';
+  const { fmt, calc, coins, store, market, charts } = CC;
+  const esc = charts.esc;
+  const isNum = calc.isNum;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  /* ---------------- Iconos ---------------- */
+  const P = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const ICON = {
+    plus: P('<path d="M12 5v14M5 12h14"/>'),
+    minus: P('<path d="M5 12h14"/>'),
+    pencil: P('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/>'),
+    trash: P('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+    x: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+    eye: P('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    eyeOff: P('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+    sun: P('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    moon: P('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+    refresh: P('<path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>'),
+    gear: P('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'),
+    download: P('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>'),
+    upload: P('<path d="M12 21V9M7 14l5-5 5 5M5 3h14"/>'),
+    copy: P('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+    table: P('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>'),
+    eyePlus: P('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><path d="M12 9v6M9 12h6"/>'),
+  };
+
+  /* ---------------- Logos de monedas ---------------- */
+  const failedImg = new Set();
+  function hue(sym) { let h = 7; for (const ch of sym) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
+  function badge(sym) { return '<span class="badge" style="background:hsl(' + hue(sym) + ' 55% 40%)" aria-hidden="true">' + esc(sym.slice(0, 4)) + '</span>'; }
+  function coinImg(sym, img) {
+    const meta = store.coinMeta(sym);
+    const m = market.get(sym);
+    const src = img || meta.img || (m && m.img) || '';
+    if (!src || failedImg.has(src) || !/^https:\/\//.test(src)) return badge(sym);
+    return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-sym="' + esc(sym) + '">';
+  }
+  document.addEventListener('error', (e) => {
+    const t = e.target;
+    if (t && t.tagName === 'IMG' && t.dataset.sym) { failedImg.add(t.getAttribute('src')); t.outerHTML = badge(t.dataset.sym); }
+  }, true);
+  function coinCell(sym, sub, extra) {
+    const meta = store.coinMeta(sym);
+    return '<div class="coin">' + coinImg(sym) + '<div class="nm"><b>' + esc(sym) + (extra || '') + '</b><span>' + esc(sub == null ? meta.name : sub) + '</span></div></div>';
+  }
+
+  /* ---------------- Valores en vivo ----------------
+     Cada celda que cambia con el precio lleva data-k. paintLive() las actualiza sin redibujar. */
+  let snap = null;
+  function makeSnap() {
+    const st = store.state;
+    const rows = new Map();
+    for (const sym of store.tracked()) {
+      const q = market.quote(sym) || {};
+      const per = market.periods(sym);
+      const pos = st.positions[sym];
+      const m = pos ? calc.positionMetrics(pos, q.price) : null;
+      rows.set(sym, { sym, q, per, pos, m });
+    }
+    const T = calc.totals(st, (sym) => { const r = rows.get(sym); return r ? { price: r.q.price, dayOpen: r.q.dayOpen } : null; });
+    for (const r of rows.values()) {
+      r.w = r.m && isNum(r.m.value) && T.total > 0 ? r.m.value / T.total : NaN;
+      r.day = r.m && isNum(r.q.dayOpen) && isNum(r.q.price) ? r.pos.qty * (r.q.price - r.q.dayOpen) : NaN;
+      r.dayPct = isNum(r.q.dayOpen) && r.q.dayOpen > 0 && isNum(r.q.price) ? r.q.price / r.q.dayOpen - 1 : NaN;
+    }
+    snap = { T, rows };
+    return snap;
+  }
+
+  const D = (x) => fmt.dir(x, 1e-7);
+  function lv(key) {
+    const s = snap || makeSnap();
+    const T = s.T;
+    const parts = key.split('|');
+    const f = parts[0];
+    if (parts.length === 1) switch (f) {
+      case 'total': return { t: fmt.usd(T.total) };
+      case 'cryptoVal': return { t: fmt.usd(T.value) };
+      case 'invested': return { t: fmt.usd(T.invested) };
+      case 'cash': return { t: fmt.usd(T.cash) };
+      case 'npos': return { t: T.count ? 'En ' + T.count + (T.count === 1 ? ' moneda' : ' monedas') + (T.missing.length ? ' · sin precio: ' + T.missing.join(', ') : '') : 'Sin posiciones' };
+      case 'pnl': return T.count ? { t: fmt.usd(T.pnl, { sign: true }), c: D(T.pnl) } : { t: '$0.00', c: '' };
+      case 'pnlPct': return T.count ? { t: fmt.pct(T.pnlPct), c: D(T.pnlPct) } : { t: '—', c: '' };
+      case 'realized': return { t: fmt.usd(T.realized, { sign: true }), c: D(T.realized) };
+      case 'dayTot': return T.dayBase > 0 ? { t: fmt.usd(T.dayPnl, { sign: true }), c: D(T.dayPnl) } : { t: '—', c: '' };
+      case 'dayTotPct': return T.dayBase > 0 ? { t: fmt.pct(T.dayPct), c: D(T.dayPct) } : { t: '', c: '' };
+      case 'dayChip': {
+        if (!T.count || !(T.dayBase > 0)) return { t: 'Sin cambios', c: 'flat' };
+        const d = D(T.dayPnl);
+        return { t: (d === 'up' ? '▲ ' : d === 'down' ? '▼ ' : '') + fmt.usd(T.dayPnl, { sign: true }) + ' (' + fmt.pct(T.dayPct) + ')', c: d };
+      }
+      case 'wcash': return { t: T.total > 0 ? fmt.pct(T.cash / T.total, { sign: false }) : '—' };
+      case 'wcashbar': return { w: T.total > 0 ? (T.cash / T.total) * 100 : 0 };
+      default: break;
+    }
+    const sym = parts[1];
+    const r = s.rows.get(sym);
+    if (!r) return { t: '—' };
+    const q = r.q;
+    const m = r.m;
+    switch (f) {
+      case 'price': return { t: isNum(q.price) ? fmt.price(q.price) : (q.err ? 'Sin datos' : '…'), c: q.stale ? 'muted' : '', p: q.price };
+      case 'chg24': return { t: fmt.pct(q.chg24), c: D(q.chg24) };
+      case 'value': return { t: m ? fmt.usd(m.value) : '—' };
+      case 'pnl': return m && isNum(m.pnl) ? { t: fmt.usd(m.pnl, { sign: true }), c: D(m.pnl) } : { t: '—', c: '' };
+      case 'pnlPct': return m && isNum(m.pnlPct) ? { t: fmt.pct(m.pnlPct), c: D(m.pnlPct) } : { t: '—', c: '' };
+      case 'day': return isNum(r.day) ? { t: fmt.usd(r.day, { sign: true }), c: D(r.day) } : { t: '—', c: '' };
+      case 'dayPct': return { t: fmt.pct(r.dayPct), c: D(r.dayPct) };
+      case 'w': return { t: isNum(r.w) ? fmt.pct(r.w, { sign: false }) : '—' };
+      case 'wbar': case 'abar': return { w: isNum(r.w) ? r.w * 100 : 0 };
+      case 'be': {
+        if (!m || !isNum(m.toBreakEven)) return { t: '—', c: '' };
+        if (m.toBreakEven > 0) return { t: 'Necesita ' + fmt.pct(m.toBreakEven) + ' para tu promedio', c: 'down' };
+        return { t: fmt.pct(-m.toBreakEven / (1 + m.toBreakEven)) + ' sobre tu promedio', c: 'up' };
+      }
+      default: break;
+    }
+    const per = r.per && r.per[parts[2]];
+    if (f === 'r') {
+      if (!per) return {};
+      return parts[3] === 'mk' ? { x: per.pos * 100 } : { w: per.pos * 100 };
+    }
+    if (!per) return { t: '—', c: '' };
+    switch (f) {
+      case 'rlo': return { t: fmt.price(per.low) };
+      case 'rhi': return { t: fmt.price(per.high) };
+      case 'rchg': return { t: fmt.pct(per.chg), c: D(per.chg) };
+      case 'rfl': return { t: fmt.pct(per.fromLow), c: D(per.fromLow) };
+      case 'rfh': return { t: fmt.pct(per.fromHigh), c: D(per.fromHigh) };
+      case 'scx': return { t: fmt.price(parts[3] === 'hi' ? per.high : per.low) };
+      case 'scv': case 'scp': {
+        if (!r.pos) return { t: '—' };
+        const sc = calc.scenario(r.pos, parts[3] === 'hi' ? per.high : per.low);
+        if (f === 'scv') return { t: 'valdría ' + fmt.usd(sc.value) };
+        return { t: fmt.usd(sc.pnl, { sign: true }) + (isNum(sc.pnlPct) ? ' (' + fmt.pct(sc.pnlPct) + ')' : ''), c: D(sc.pnl) };
+      }
+      default: return { t: '—' };
+    }
+  }
+
+  function L(key, base, tag) {
+    const v = lv(key);
+    const tg = tag || 'span';
+    const cls = [base, v.c].filter(Boolean).join(' ');
+    return '<' + tg + ' data-k="' + esc(key) + '" data-b="' + esc(base || '') + '"' + (cls ? ' class="' + esc(cls) + '"' : '') +
+      (isNum(v.p) ? ' data-p="' + v.p + '"' : '') + '>' + esc(v.t == null ? '' : v.t) + '</' + tg + '>';
+  }
+
+  function paintLive() {
+    makeSnap();
+    for (const el of document.querySelectorAll('[data-k]')) {
+      const v = lv(el.dataset.k);
+      if (el.dataset.b === undefined) el.dataset.b = el.getAttribute('class') || '';
+      if (v.x != null) { el.style.left = v.x.toFixed(1) + '%'; continue; }
+      if (v.w != null) { el.style.width = Math.max(0, Math.min(100, v.w)).toFixed(1) + '%'; continue; }
+      let flash = el.classList.contains('flash-up') ? 'flash-up' : el.classList.contains('flash-down') ? 'flash-down' : '';
+      let restart = false;
+      if (isNum(v.p)) {
+        const old = parseFloat(el.dataset.p);
+        if (isNum(old) && v.p !== old) { flash = v.p > old ? 'flash-up' : 'flash-down'; restart = true; }
+        el.dataset.p = v.p;
+      }
+      if (v.t != null && el.textContent !== v.t) el.textContent = v.t;
+      const baseCls = [el.dataset.b, v.c].filter(Boolean).join(' ');
+      if (restart) { el.className = baseCls; void el.offsetWidth; }
+      const cls = [baseCls, flash].filter(Boolean).join(' ');
+      if (el.className !== cls) el.className = cls;
+    }
+  }
+
+  /* ---------------- Render principal ---------------- */
+  let editing = null;
+  let pendingRender = false;
+  let renderTimer = 0;
+  let posQuery = '';
+
+  function scheduleRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(renderAll, 60);
+  }
+
+  function focusKey(el) {
+    if (!el || el === document.body) return null;
+    for (const a of ['data-act', 'data-edit', 'data-sort', 'data-tab', 'data-open']) {
+      if (el.hasAttribute && el.hasAttribute(a)) return '[' + a + '="' + el.getAttribute(a) + '"]' + (el.dataset.sym ? '[data-sym="' + el.dataset.sym + '"]' : '');
+    }
+    return null;
+  }
+
+  function renderAll() {
+    if (editing) { pendingRender = true; return; }
+    pendingRender = false;
+    const fk = focusKey(document.activeElement);
+    makeSnap();
+    renderCash();
+    renderAlloc();
+    renderPositions();
+    renderRanges();
+    renderHistory();
+    renderBanners();
+    $('#demo-tag').hidden = !store.state.demo;
+    paintLive();
+    if (fk) { const el = document.querySelector('main ' + fk); if (el) el.focus({ preventScroll: true }); }
+  }
+
+  function renderCash() {
+    if (editing && editing.field === 'cash') return;
+    $('#cash-slot').innerHTML = '<button class="editable" type="button" data-edit="cash" title="Editar disponible USD" aria-label="Editar disponible USD">' + L('cash', 'pv') + ICON.pencil + '</button>';
+  }
+
+  function renderAlloc() {
+    const el = $('#alloc');
+    const s = snap;
+    const T = s.T;
+    const items = Object.keys(store.state.positions).map((sym) => s.rows.get(sym))
+      .filter((r) => r && r.m && isNum(r.m.value) && r.m.value > 0)
+      .sort((a, b) => b.m.value - a.m.value);
+    let h = '<h2>Distribución</h2>';
+    if (!items.length && !(T.cash > 0)) {
+      el.innerHTML = h + '<p class="alloc-empty">Cuando agregues posiciones verás qué parte de tu portafolio está en cada moneda y cuánto en dólares.</p>';
+      return;
+    }
+    let list = items;
+    let other = [];
+    if (items.length > 7) { list = items.slice(0, 6); other = items.slice(6); }
+    h += '<ul class="alloc-list">';
+    for (const r of list) {
+      h += '<li class="alloc-row"><span class="nm">' + coinImg(r.sym) + esc(r.sym) + '</span><span class="bar"><i data-k="abar|' + esc(r.sym) + '" style="width:' + ((r.w || 0) * 100).toFixed(1) + '%"></i></span>' + L('w|' + r.sym, 'pc') + '</li>';
+    }
+    if (other.length) {
+      const w = other.reduce((a, r) => a + (r.w || 0), 0);
+      h += '<li class="alloc-row" title="' + esc(other.map((r) => r.sym).join(', ')) + '"><span class="nm">Otras (' + other.length + ')</span><span class="bar"><i style="width:' + (w * 100).toFixed(1) + '%"></i></span><span class="pc">' + esc(fmt.pct(w, { sign: false })) + '</span></li>';
+    }
+    if (T.cash > 0) {
+      h += '<li class="alloc-row cash"><span class="nm">' + badge('USD') + 'USD</span><span class="bar"><i data-k="wcashbar" style="width:0%"></i></span>' + L('wcash', 'pc') + '</li>';
+    }
+    h += '</ul>';
+    el.innerHTML = h;
+  }
+
+  /* ---------- Posiciones ---------- */
+  const COLS = [
+    { k: 'sym', label: 'Moneda', cls: 'l' },
+    { k: 'price', label: 'Precio · 24h' },
+    { k: 'qty', label: 'Monedas' },
+    { k: 'invested', label: 'Invertido' },
+    { k: 'avg', label: 'Precio prom.', hide: 1 },
+    { k: 'value', label: 'Valor actual' },
+    { k: 'pnl', label: 'Ganancia / pérdida' },
+    { k: 'day', label: 'Hoy', hide: 1 },
+    { k: 'w', label: 'Peso', hide: 1 },
+    { k: '', label: '30 días', hide: 1, cls: 'c' },
+    { k: '', label: '<span class="sr-only">Acciones</span>', cls: 'c' },
+  ];
+
+  function sortVal(r, k) {
+    switch (k) {
+      case 'sym': return r.sym;
+      case 'price': return r.q.price;
+      case 'qty': return r.pos.qty;
+      case 'invested': return r.pos.invested;
+      case 'avg': return r.m.avg;
+      case 'value': return r.m.value;
+      case 'pnl': return r.m.pnlPct;
+      case 'day': return r.day;
+      case 'w': return r.w;
+      default: return 0;
+    }
+  }
+
+  function positionRows() {
+    const s = snap;
+    const sort = store.prefs.sort || { key: 'value', dir: -1 };
+    const q = posQuery.trim().toUpperCase();
+    let rows = Object.keys(store.state.positions).map((sym) => s.rows.get(sym)).filter(Boolean);
+    if (q) rows = rows.filter((r) => r.sym.includes(q) || store.coinMeta(r.sym).name.toUpperCase().includes(q));
+    rows.sort((a, b) => {
+      const va = sortVal(a, sort.key);
+      const vb = sortVal(b, sort.key);
+      if (typeof va === 'string') return sort.dir * va.localeCompare(vb);
+      return sort.dir * ((isNum(va) ? va : -1e300) - (isNum(vb) ? vb : -1e300));
+    });
+    return rows;
+  }
+
+  function sparkFor(sym) {
+    const m = market.get(sym);
+    if (!m || !m.daily) return charts.sparkline([], 104, 30);
+    const from = calc.startOfDay(Date.now()) - 30 * calc.DAY;
+    const v = m.daily.filter((k) => k[0] >= from).map((k) => k[4]);
+    if (isNum(m.price) && v.length) v[v.length - 1] = m.price;
+    return charts.sparkline(v, 104, 30);
+  }
+
+  const editBtn = (field, sym, text) => '<button type="button" class="cell-edit pv" data-edit="' + field + '" data-sym="' + esc(sym) + '" title="' +
+    (field === 'qty' ? 'Corregir monedas' : 'Corregir dólares invertidos') + '">' + esc(text) + ICON.pencil + '</button>';
+  const actBtn = (act, sym, icon, title, cls) => '<button type="button" class="icon-btn ' + (cls || '') + '" data-act="' + act + '" data-sym="' + esc(sym) + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">' + icon + '</button>';
+  const srcTag = (r) => (r.q.src === 'cg' ? '<span class="src-tag" title="Precio de CoinGecko (respaldo)">CG</span>' : '');
+
+  function renderPositions() {
+    const body = $('#pos-body');
+    const n = Object.keys(store.state.positions).length;
+    $('#pos-count').textContent = n ? n + (n === 1 ? ' moneda' : ' monedas') : '';
+    $('#pos-search').hidden = n < 6;
+    if (!n) { body.innerHTML = emptyHTML(); return; }
+    const rows = positionRows();
+    const sort = store.prefs.sort || { key: 'value', dir: -1 };
+    const th = COLS.map((c) => {
+      const cls = [c.cls, c.hide ? 'col-hide-md' : ''].filter(Boolean).join(' ');
+      if (!c.k) return '<th' + (cls ? ' class="' + cls + '"' : '') + '>' + c.label + '</th>';
+      const on = sort.key === c.k;
+      return '<th' + (cls ? ' class="' + cls + '"' : '') + ' aria-sort="' + (on ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none') + '"><button type="button" class="th-btn" data-sort="' + c.k + '">' +
+        c.label + (on ? '<span class="arr">' + (sort.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</button></th>';
+    }).join('');
+    let tr = '';
+    let cards = '';
+    for (const r of rows) {
+      const sym = r.sym;
+      const meta = store.coinMeta(sym);
+      tr += '<tr class="rowlink" data-open="' + esc(sym) + '">' +
+        '<td class="l">' + coinCell(sym, meta.name, srcTag(r)) + '</td>' +
+        '<td>' + L('price|' + sym, 'live-price') + '<span class="sub-line">' + L('chg24|' + sym, 'chg') + '</span></td>' +
+        '<td>' + editBtn('qty', sym, fmt.qty(r.pos.qty)) + '</td>' +
+        '<td>' + editBtn('invested', sym, fmt.usd(r.pos.invested)) + '</td>' +
+        '<td class="col-hide-md"><span class="pv">' + esc(fmt.price(r.m.avg)) + '</span></td>' +
+        '<td>' + L('value|' + sym, 'pv', 'b') + '</td>' +
+        '<td><div class="pnl">' + L('pnl|' + sym, 'pv', 'b') + L('pnlPct|' + sym) + '</div></td>' +
+        '<td class="col-hide-md"><div class="pnl">' + L('day|' + sym, 'pv', 'b') + L('dayPct|' + sym) + '</div></td>' +
+        '<td class="col-hide-md"><span class="weight">' + L('w|' + sym) + '<i data-k="wbar|' + esc(sym) + '" style="width:0%"></i></span></td>' +
+        '<td class="col-hide-md c">' + sparkFor(sym) + '</td>' +
+        '<td class="c"><div class="acts">' + actBtn('buy', sym, ICON.plus, 'Comprar más ' + sym, 'buy') + actBtn('sell', sym, ICON.minus, 'Vender ' + sym, 'sell') + actBtn('edit', sym, ICON.pencil, 'Corregir posición de ' + sym) + '</div></td></tr>';
+      cards += '<article class="pcard" data-open="' + esc(sym) + '">' +
+        '<div class="pcard-h">' + coinCell(sym, meta.name, srcTag(r)) + '<div class="px">' + L('price|' + sym, 'live-price', 'b') + L('chg24|' + sym, 'chg') + '</div></div>' +
+        '<dl class="pcard-g">' +
+        '<div><dt>Monedas</dt><dd>' + editBtn('qty', sym, fmt.qty(r.pos.qty)) + '</dd></div>' +
+        '<div><dt>Invertido</dt><dd>' + editBtn('invested', sym, fmt.usd(r.pos.invested)) + '</dd></div>' +
+        '<div><dt>Valor actual</dt><dd>' + L('value|' + sym, 'pv') + '</dd></div>' +
+        '<div><dt>Ganancia / pérdida</dt><dd>' + L('pnl|' + sym, 'pv') + ' ' + L('pnlPct|' + sym) + '</dd></div>' +
+        '<div><dt>Precio promedio</dt><dd class="pv">' + esc(fmt.price(r.m.avg)) + '</dd></div>' +
+        '<div><dt>Hoy</dt><dd>' + L('day|' + sym, 'pv') + '</dd></div>' +
+        '</dl><div class="pcard-f"><button type="button" class="btn sm" data-act="buy" data-sym="' + esc(sym) + '">' + ICON.plus + 'Comprar</button>' +
+        '<button type="button" class="btn sm" data-act="sell" data-sym="' + esc(sym) + '">' + ICON.minus + 'Vender</button>' +
+        '<button type="button" class="btn sm" data-act="open" data-sym="' + esc(sym) + '">Detalle</button></div></article>';
+    }
+    const foot = '<tr><td class="l">Total</td><td></td><td></td><td>' + L('invested', 'pv') + '</td><td class="col-hide-md"></td><td>' + L('cryptoVal', 'pv', 'b') +
+      '</td><td><div class="pnl">' + L('pnl', 'pv', 'b') + L('pnlPct') + '</div></td><td class="col-hide-md"><div class="pnl">' + L('dayTot', 'pv', 'b') + L('dayTotPct') +
+      '</div></td><td class="col-hide-md"></td><td class="col-hide-md"></td><td></td></tr>';
+    body.innerHTML = '<div class="scroll ptable"><table class="tbl"><thead><tr>' + th + '</tr></thead><tbody>' +
+      (tr || '<tr><td colspan="11" class="l muted">Ninguna moneda coincide con el filtro.</td></tr>') + '</tbody><tfoot>' + foot + '</tfoot></table></div>' +
+      '<div class="pcards">' + cards + '</div>';
+  }
+
+  function emptyHTML() {
+    return '<div class="empty"><h3>Registra tu primera compra</h3>' +
+      '<p>Elige la moneda y escribe los dólares que invertiste: la app calcula cuántas monedas recibiste con el precio actual (o el que pagaste) y desde ahí te muestra la ganancia o pérdida en vivo.</p>' +
+      '<div class="chips">' + coins.QUICK.map((s) => '<button type="button" class="chip-btn" data-act="buy" data-sym="' + s + '">' + coinImg(s) + s + '</button>').join('') + '</div>' +
+      '<div class="row"><button type="button" class="btn primary" data-act="buy">' + ICON.plus + 'Agregar compra</button>' +
+      '<button type="button" class="btn" data-act="demo">Ver con datos de ejemplo</button></div></div>';
+  }
+
+  /* ---------- Mínimos y máximos ---------- */
+  function rangeSyms() {
+    const st = store.state;
+    const val = (s) => { const r = snap.rows.get(s); return r && r.m && isNum(r.m.value) ? r.m.value : 0; };
+    const pos = Object.keys(st.positions).sort((a, b) => val(b) - val(a));
+    return pos.concat(st.watch.filter((s) => !st.positions[s]));
+  }
+
+  function marks(st) {
+    if (!st) return '';
+    let s = '';
+    if (st.approx) s += '<span class="partial" title="' + (st.approx === '24h' ? 'Últimas 24 horas (CoinGecko)' : 'Dato aproximado de CoinGecko') + '">≈</span>';
+    if (st.partial) s += '<span class="partial" title="La moneda tiene historial solo desde el ' + esc(fmt.date(st.since)) + '">*</span>';
+    return s;
+  }
+
+  function avgOf(sym) {
+    const p = store.state.positions[sym];
+    return p && p.qty > 0 ? p.invested / p.qty : NaN;
+  }
+
+  function coinRangeCell(sym) {
+    const isWatch = !store.state.positions[sym];
+    return '<div style="display:flex;align-items:center;gap:6px">' + coinCell(sym) +
+      (isWatch ? '<button type="button" class="unwatch" data-act="unwatch" data-sym="' + esc(sym) + '" title="Dejar de seguir ' + esc(sym) + '" aria-label="Dejar de seguir ' + esc(sym) + '">×</button>' : '') + '</div>';
+  }
+
+  function renderRanges() {
+    const tab = store.prefs.rangeTab || 'all';
+    $$('#rng-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+    const syms = rangeSyms();
+    const body = $('#rng-body');
+    if (!syms.length) {
+      body.innerHTML = '<div class="empty"><p>Sigue monedas para ver sus precios más bajos y más altos.</p><div class="row"><button type="button" class="btn" data-act="watchdlg">' + ICON.eyePlus + 'Seguir moneda</button></div></div>';
+    } else if (tab === 'all') {
+      let h = '<div class="scroll"><table class="tbl"><thead><tr><th rowspan="2" class="l sticky">Moneda</th><th rowspan="2">Precio</th>' +
+        calc.PERIODS.map((p) => '<th colspan="3" class="group sep">' + p.long + '</th>').join('') + '</tr><tr>' +
+        calc.PERIODS.map(() => '<th class="sep">Mín.</th><th>Máx.</th><th>Var.</th>').join('') + '</tr></thead><tbody>';
+      for (const sym of syms) {
+        const r = snap.rows.get(sym);
+        h += '<tr class="rowlink" data-open="' + esc(sym) + '"><td class="l sticky">' + coinRangeCell(sym) + '</td><td>' + L('price|' + sym, 'live-price') + '</td>';
+        for (const p of calc.PERIODS) {
+          const st = r && r.per ? r.per[p.id] : null;
+          h += '<td class="sep">' + L('rlo|' + sym + '|' + p.id) + '</td><td>' + L('rhi|' + sym + '|' + p.id) + '</td><td>' + L('rchg|' + sym + '|' + p.id, 'chg') + marks(st) + '</td>';
+        }
+        h += '</tr>';
+      }
+      body.innerHTML = h + '</tbody></table></div>';
+    } else {
+      const pid = tab;
+      let h = '<div class="scroll"><table class="tbl"><thead><tr><th class="l">Moneda</th><th>Precio</th><th>Mínimo</th><th class="l">Rango</th><th class="l">Máximo</th><th>Variación</th><th>Sobre el mín.</th><th>Bajo el máx.</th></tr></thead><tbody>';
+      for (const sym of syms) {
+        const r = snap.rows.get(sym);
+        const st = r && r.per ? r.per[pid] : null;
+        h += '<tr class="rowlink" data-open="' + esc(sym) + '"><td class="l">' + coinRangeCell(sym) + '</td><td>' + L('price|' + sym, 'live-price') + '</td>' +
+          '<td>' + L('rlo|' + sym + '|' + pid) + '</td><td class="l">' + charts.rangeBar(st, avgOf(sym), 'r|' + sym + '|' + pid, store.prefs.privacy) + '</td>' +
+          '<td class="l">' + L('rhi|' + sym + '|' + pid) + '</td><td>' + L('rchg|' + sym + '|' + pid, 'chg') + marks(st) + '</td>' +
+          '<td>' + L('rfl|' + sym + '|' + pid) + '</td><td>' + L('rfh|' + sym + '|' + pid) + '</td></tr>';
+      }
+      h += '</tbody></table></div><div class="card-b" style="padding-top:12px"><span class="legend-inline"><span><i class="lg-dot"></i>Precio actual dentro del rango</span><span><i class="lg-avg"></i>Tu precio promedio</span></span></div>';
+      body.innerHTML = h;
+    }
+    $('#rng-note').textContent = 'Hoy = desde las 00:00 de tu hora local. 7 días, 30 días y 1 año = desde las 00:00 de hace 7, 30 o 365 días (velas diarias de Binance en tu zona horaria). ' +
+      'Var. = precio actual frente al precio de apertura del periodo. ≈ = dato aproximado de CoinGecko. Toca una moneda para ver su gráfico.';
+  }
+
+  /* ---------- Movimientos ---------- */
+  const TYPE = { buy: ['Compra', 'buy'], sell: ['Venta', 'sell'], adjust: ['Corrección', 'adjust'], cash: ['Disponible', ''], remove: ['Eliminada', ''] };
+  function renderHistory() {
+    const h = store.state.history;
+    const body = $('#hist-body');
+    if (!h.length) { body.innerHTML = '<p class="card-b muted">Aquí verás tus compras, ventas y correcciones con su fecha.</p>'; return; }
+    const all = !!store.prefs.histAll;
+    const list = all ? h : h.slice(0, 10);
+    let rows = '';
+    for (const e of list) {
+      const t = TYPE[e.type] || [e.type, ''];
+      let qty = '';
+      let price = '';
+      let usd = '';
+      let pnl = '';
+      if (e.type === 'buy' || e.type === 'sell') {
+        qty = fmt.qty(e.qty) + ' ' + e.sym;
+        price = fmt.price(e.price);
+        usd = fmt.usd(e.usd);
+        if (e.type === 'sell') pnl = '<span class="pv ' + D(e.pnl) + '">' + esc(fmt.usd(e.pnl, { sign: true })) + '</span>';
+      } else if (e.type === 'adjust') {
+        qty = (Math.abs(e.qty) > 1e-12 ? fmt.qty(e.qty) + ' ' + e.sym : 'sin cambio');
+        usd = Math.abs(e.usd) > 0.004 ? fmt.usd(e.usd, { sign: true }) : '';
+      } else if (e.type === 'cash') {
+        usd = fmt.usd(e.usd, { sign: true });
+      } else if (e.type === 'remove') {
+        qty = fmt.qty(e.qty) + ' ' + e.sym;
+      }
+      let note = e.note || '';
+      if (e.type === 'cash' && e.from != null) note = 'de ' + fmt.usd(+e.from) + ' a ' + fmt.usd(+e.to) + (note ? ' · ' + note : '');
+      if (e.type === 'sell' && e.cash) note = 'sumado al disponible' + (note ? ' · ' + note : '');
+      if (e.type === 'buy' && e.cash) note = 'pagado con disponible' + (note ? ' · ' + note : '');
+      rows += '<tr><td class="l">' + esc(fmt.dateTime(e.ts)) + '</td><td class="l"><span class="type-tag ' + t[1] + '">' + esc(t[0]) + '</span></td>' +
+        '<td class="l">' + esc(e.sym || 'USD') + '</td><td class="pv">' + esc(qty) + '</td><td>' + esc(price) + '</td><td class="pv">' + esc(usd) + '</td><td>' + pnl + '</td>' +
+        '<td class="l muted col-hide-md" style="white-space:normal;min-width:160px">' + esc(note) + '</td></tr>';
+    }
+    body.innerHTML = '<div class="scroll"><table class="tbl"><thead><tr><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Moneda</th><th>Cantidad</th><th>Precio</th><th>Total USD</th><th>G/P realizada</th><th class="l col-hide-md">Nota</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div><div class="hist-more"><span class="muted small">' + h.length + (h.length === 1 ? ' movimiento' : ' movimientos') + '</span><div class="btn-grid">' +
+      (h.length > 10 ? '<button type="button" class="btn sm" data-act="histall">' + (all ? 'Ver menos' : 'Ver todos') + '</button>' : '') +
+      '<button type="button" class="btn sm" data-act="csv">' + ICON.table + 'Exportar a Excel (CSV)</button></div></div>';
+  }
+
+  function renderBanners() {
+    const b = [];
+    if (!store.storageOk()) b.push('<div class="banner"><span>Este navegador no permite guardar datos (¿modo privado?). Exporta un respaldo antes de cerrar.</span></div>');
+    if (store.state.demo) b.push('<div class="banner"><span>Estás viendo <b>datos de ejemplo</b> con precios reales. Cuando quieras, bórralos y registra tus propias compras.</span><button type="button" class="btn sm" data-act="cleardemo">Empezar con mis datos</button></div>');
+    if (market.status.binanceDown) b.push('<div class="banner"><span>Binance no responde desde tu red; se usan precios de CoinGecko como respaldo (se actualizan con menos frecuencia).</span></div>');
+    $('#banners').innerHTML = b.join('');
+  }
+
+  function renderStatus() {
+    const s = market.status;
+    const el = $('#status');
+    el.dataset.s = s.state;
+    const txt = { live: 'En vivo', polling: 'Actualizado', loading: 'Cargando precios…', error: 'Sin conexión', offline: 'Sin internet' }[s.state] || '';
+    $('.st-text', el).textContent = txt;
+    $('.st-time', el).textContent = s.last ? fmt.timeSec(s.last) : '';
+    el.title = 'Fuente: Binance (USDT ≈ USD)' + (s.cg ? ' y CoinGecko' : '') + (s.last ? '. Última actualización: ' + fmt.dateTime(s.last) : '');
+    if (s.state !== 'loading') $('#btn-refresh').classList.remove('spin');
+    renderBanners();
+  }
+
+  /* ---------------- Edición rápida en la tabla ---------------- */
+  function startInlineEdit(btn) {
+    const field = btn.dataset.edit;
+    const sym = btn.dataset.sym;
+    const st = store.state;
+    let cur;
+    if (field === 'cash') cur = st.cash;
+    else { const p = st.positions[sym]; if (!p) return; cur = field === 'qty' ? p.qty : p.invested; }
+    const input = document.createElement('input');
+    input.className = 'inline-input';
+    input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+    input.value = fmt.plain(cur, field === 'qty' ? 10 : 2);
+    input.setAttribute('aria-label', field === 'cash' ? 'Disponible USD' : field === 'qty' ? 'Monedas de ' + sym : 'Dólares invertidos en ' + sym);
+    btn.replaceWith(input);
+    input.focus();
+    input.select();
+    editing = { field, sym };
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      editing = null;
+      if (save) {
+        const v = fmt.parse(input.value);
+        if (!isNum(v) || v < 0) {
+          toast('Valor no válido: escribe un número mayor o igual a 0.', { err: true });
+        } else if (Math.abs(v - cur) > 1e-12) {
+          try {
+            if (field === 'cash') {
+              store.commit('Disponible USD', (s) => calc.setCash(s, v));
+              toast('Disponible USD: ' + fmt.usd(v), { undo: true });
+            } else {
+              store.commit('Corrección de ' + sym, (s) => {
+                const p = s.positions[sym];
+                return calc.edit(s, { sym, qty: field === 'qty' ? v : p.qty, invested: field === 'invested' ? v : p.invested, note: 'Edición rápida' });
+              });
+              toast(field === 'qty' ? sym + ': ahora tienes ' + fmt.qty(v) + ' monedas' : sym + ': invertido ' + fmt.usd(v), { undo: true });
+            }
+            return; // el commit ya redibuja
+          } catch (e) {
+            toast(e.message, { err: true });
+          }
+        }
+      }
+      renderAll();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  /* ---------------- Toasts ---------------- */
+  function toast(msg, o) {
+    const opt = o || {};
+    const box = $('#toasts');
+    const t = document.createElement('div');
+    t.className = 'toast' + (opt.err ? ' err' : '');
+    const s = document.createElement('span');
+    s.textContent = msg;
+    t.append(s);
+    if (opt.undo && store.canUndo()) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Deshacer';
+      b.addEventListener('click', () => { const l = store.undo(); t.remove(); if (l) { market.retrack(); toast('Se deshizo: ' + l); } });
+      t.append(b);
+    }
+    box.append(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => t.remove(), opt.ms || 6500);
+  }
+
+  /* ---------------- Diálogos ---------------- */
+  function openDlg(id) { const d = $('#' + id); if (!d.open) d.showModal(); return d; }
+  function localInput(ts) {
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function readDate(id) { const v = $(id).value; const t = v ? new Date(v).getTime() : Date.now(); return isNum(t) ? t : Date.now(); }
+
+  let confirmResolve = null;
+  function confirmDlg(title, text, okText) {
+    $('#confirm-title').textContent = title;
+    $('#confirm-text').textContent = text;
+    $('#confirm-ok').textContent = okText || 'Confirmar';
+    openDlg('dlg-confirm');
+    return new Promise((res) => { confirmResolve = res; });
+  }
+  $('#form-confirm').addEventListener('submit', (e) => { e.preventDefault(); const r = confirmResolve; confirmResolve = null; $('#dlg-confirm').close(); if (r) r(true); });
+  $('#dlg-confirm').addEventListener('close', () => { const r = confirmResolve; confirmResolve = null; if (r) r(false); });
+
+  /* Campos enlazados: USD = monedas × precio. Los dos últimos que escribiste mandan; el tercero se calcula. */
+  function linked(form, ids, initial, onUpdate) {
+    const st = { order: initial.slice() };
+    const val = (k) => fmt.parse($(ids[k]).value);
+    function compute() {
+      const t = ['usd', 'price', 'qty'].find((k) => !st.order.includes(k));
+      const usd = val('usd');
+      const price = val('price');
+      const qty = val('qty');
+      let out = NaN;
+      if (t === 'qty' && usd > 0 && price > 0) out = usd / price;
+      if (t === 'price' && usd >= 0 && qty > 0) out = usd / qty;
+      if (t === 'usd' && qty > 0 && price >= 0) out = qty * price;
+      $(ids[t]).value = isNum(out) ? fmt.plain(out, t === 'usd' ? 2 : 10) : '';
+      for (const k of ['usd', 'price', 'qty']) $(ids[k]).classList.toggle('calc', k === t);
+      $$('[data-calc]', form).forEach((tag) => { tag.hidden = tag.dataset.calc !== t; });
+      onUpdate();
+    }
+    function touch(k) { st.order = st.order.filter((x) => x !== k).concat(k).slice(-2); compute(); }
+    for (const k of ['usd', 'price', 'qty']) $(ids[k]).addEventListener('input', () => touch(k));
+    return { compute, touch, reset(o) { st.order = o.slice(); } };
+  }
+
+  const pickedCard = (sym, extra) => coinCell(sym) + '<span class="px">' + L('price|' + sym, 'live-price') + '</span>' + (extra || '');
+
+  /* ---------- Selector de monedas ---------- */
+  function coinPicker(input, list, onPick) {
+    let items = [];
+    let active = -1;
+    let seq = 0;
+    let timer = 0;
+    const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+    const draw = () => {
+      if (!items.length) { close(); return; }
+      list.innerHTML = items.map((it, i) => it.info
+        ? '<li class="info" role="option" aria-disabled="true">' + esc(it.info) + '</li>'
+        : '<li role="option" id="' + list.id + '-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + coinImg(it.sym || '?', it.img) +
+          '<span class="nm"><b>' + esc(it.sym) + '</b> ' + esc(it.name) + '</span><span class="src">' + esc(it.src || '') + '</span></li>').join('');
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      if (active >= 0) input.setAttribute('aria-activedescendant', list.id + '-' + active);
+    };
+    const score = (c, Q) => (c.sym === Q ? 0 : c.sym.startsWith(Q) ? 1 : c.name.toUpperCase().startsWith(Q) ? 2 : 3);
+    async function update() {
+      const my = ++seq;
+      const q = input.value.trim();
+      const Q = q.toUpperCase();
+      const res = [];
+      const cur = coins.LIST.filter((c) => !q || c.sym.startsWith(Q) || c.name.toUpperCase().includes(Q) || c.alias.toUpperCase().includes(Q))
+        .map((c, i) => ({ c, i })).sort((a, b) => score(a.c, Q) - score(b.c, Q) || a.i - b.i).slice(0, q ? 8 : 10);
+      for (const { c } of cur) res.push({ sym: c.sym, name: c.name, src: c.pair ? 'Binance' : 'CoinGecko' });
+      for (const c of Object.values(store.state.coins)) {
+        if ((!q || c.sym.startsWith(Q) || c.name.toUpperCase().includes(Q)) && !res.some((r) => r.sym === c.sym)) res.push({ sym: c.sym, name: c.name, img: c.img, src: c.pair ? 'Binance' : 'CoinGecko' });
+      }
+      items = res;
+      active = res.length ? 0 : -1;
+      draw();
+      if (!q) return;
+      try {
+        const bl = await market.binanceSymbols();
+        if (my !== seq) return;
+        for (const b of bl.filter((x) => x.startsWith(Q) && !coins.BY_SYM[x] && !res.some((r) => r.sym === x)).slice(0, 6)) {
+          res.push({ sym: b, name: b + '/USDT', src: 'Binance', custom: { sym: b, name: b, pair: b + 'USDT', cg: null, img: '' } });
+        }
+      } catch (e) { /* sin lista de Binance */ }
+      if (my !== seq) return;
+      if (q.length >= 2) res.push({ cgSearch: q, sym: '', name: 'Buscar «' + q + '» en CoinGecko', src: 'más monedas' });
+      items = res;
+      if (active < 0 && res.length) active = 0;
+      draw();
+    }
+    async function choose(i) {
+      const it = items[i];
+      if (!it || it.info) return;
+      if (it.cgSearch) {
+        items = [{ info: 'Buscando en CoinGecko…' }];
+        active = -1;
+        draw();
+        try {
+          const found = await market.cgSearch(it.cgSearch);
+          items = found.length ? found.map((c) => ({ sym: c.sym, name: c.name, img: c.img, src: 'CoinGecko' + (c.rank ? ' #' + c.rank : ''), custom: { sym: c.sym, name: c.name, cg: c.cg, img: c.img, pair: null } })) : [{ info: 'Sin resultados en CoinGecko.' }];
+        } catch (e) {
+          items = [{ info: 'CoinGecko no responde ahora. Intenta en un minuto.' }];
+        }
+        active = items[0] && !items[0].info ? 0 : -1;
+        draw();
+        input.focus();
+        return;
+      }
+      close();
+      input.value = '';
+      onPick(it);
+    }
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(update, 90); });
+    input.addEventListener('focus', () => { if (input.value.trim()) update(); });
+    input.addEventListener('keydown', (e) => {
+      const n = items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (list.hidden) { update(); return; }
+        for (let k = 1; k <= n; k++) {
+          const j = (active + (e.key === 'ArrowDown' ? k : -k) + n * 2) % n;
+          if (!items[j].info) { active = j; break; }
+        }
+        draw();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (active >= 0) choose(active);
+      } else if (e.key === 'Escape' && !list.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+    input.addEventListener('blur', () => setTimeout(close, 200));
+    list.addEventListener('mousedown', (e) => e.preventDefault());
+    list.addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) choose(+li.dataset.i); });
+  }
+
+  /* Valida y registra una moneda elegida en el buscador; devuelve su símbolo */
+  async function resolvePick(it) {
+    if (!it.custom) return it.sym;
+    const c = it.custom;
+    const cur = coins.BY_SYM[c.sym];
+    if (cur) {
+      if (c.cg && cur.cg !== c.cg) throw new Error('Ya existe otra moneda con el símbolo ' + c.sym + ' (' + cur.name + ').');
+      return c.sym;
+    }
+    const ex = store.state.coins[c.sym];
+    if (ex && c.cg && ex.cg && ex.cg !== c.cg) throw new Error('Ya tienes otra moneda con el símbolo ' + c.sym + '.');
+    if (c.pair && !(await market.validatePair(c.pair))) throw new Error(c.sym + '/USDT no cotiza ahora en Binance. Búscala en CoinGecko.');
+    store.addCoin(c);
+    return c.sym;
+  }
+
+  /* ---------- Compra ---------- */
+  const buyF = { sym: null, live: NaN, priceTouched: false };
+  const buyLink = linked($('#form-buy'), { usd: '#buy-usd', price: '#buy-price', qty: '#buy-qty' }, ['price', 'usd'], buyUpdate);
+  $('#buy-price').addEventListener('input', () => { buyF.priceTouched = true; });
+  coinPicker($('#buy-coin'), $('#buy-coin-list'), async (it) => {
+    try { pickBuy(await resolvePick(it)); } catch (e) { $('#buy-err').textContent = e.message; }
+  });
+
+  function openBuy(sym) {
+    $('#form-buy').reset();
+    buyF.sym = null;
+    buyF.live = NaN;
+    buyF.priceTouched = false;
+    buyLink.reset(['price', 'usd']);
+    $('#buy-err').textContent = '';
+    $('#buy-date').value = localInput(Date.now());
+    $('#buy-fromcash').checked = !!store.prefs.fromCash && store.state.cash > 0;
+    $('#buy-quick').innerHTML = coins.QUICK.map((s) => '<button type="button" class="chip-btn" data-pick="' + s + '">' + coinImg(s) + s + '</button>').join('');
+    $('#buy-coin-field').hidden = false;
+    $('#buy-picked').hidden = true;
+    $('#buy-title').textContent = 'Agregar compra';
+    buyLink.compute();
+    openDlg('dlg-buy');
+    paintLive();
+    if (sym) pickBuy(sym);
+    else setTimeout(() => $('#buy-coin').focus(), 40);
+  }
+
+  async function pickBuy(sym) {
+    buyF.sym = sym;
+    const has = store.state.positions[sym];
+    $('#buy-title').textContent = has ? 'Comprar más ' + sym : 'Agregar compra de ' + sym;
+    $('#buy-coin-field').hidden = true;
+    const card = $('#buy-picked');
+    card.hidden = false;
+    card.innerHTML = pickedCard(sym, '<button type="button" class="link-btn" data-act="buychange">Cambiar</button>');
+    $('#buy-err').textContent = '';
+    setTimeout(() => $('#buy-usd').focus(), 40);
+    buyUpdate();
+    try {
+      const p = await market.peekPrice(sym);
+      if (buyF.sym !== sym) return;
+      buyF.live = p;
+      if (!buyF.priceTouched && isNum(p)) { $('#buy-price').value = fmt.plain(p, 10); buyLink.compute(); }
+      card.innerHTML = pickedCard(sym, '<button type="button" class="link-btn" data-act="buychange">Cambiar</button>');
+      paintLive();
+    } catch (e) {
+      $('#buy-price-hint').textContent = 'No se pudo obtener el precio actual: escríbelo tú.';
+    }
+  }
+
+  function buyUpdate() {
+    const sym = buyF.sym;
+    const usd = fmt.parse($('#buy-usd').value);
+    const price = fmt.parse($('#buy-price').value);
+    const qty = fmt.parse($('#buy-qty').value);
+    $('#buy-usd-hint').textContent = isNum(usd) ? '= ' + fmt.usd(usd) : '';
+    let ph = '';
+    if (isNum(price)) ph = '= ' + fmt.price(price) + ' por moneda';
+    if (isNum(price) && isNum(buyF.live) && buyF.live > 0) {
+      const d = price / buyF.live - 1;
+      if (Math.abs(d) > 0.001) ph += ' · ' + fmt.pct(d) + ' vs. precio actual (' + fmt.price(buyF.live) + ')';
+    }
+    const ts = readDate('#buy-date');
+    const past = Date.now() - ts > 10 * 60000;
+    $('#buy-price-hint').innerHTML = esc(ph) + (sym && past ? ' <button type="button" class="link-btn" data-act="pricedate">Usar precio de esa fecha</button>' : '');
+    $('#buy-qty-hint').textContent = isNum(qty) && sym ? '= ' + fmt.qty(qty) + ' ' + sym + '. Si tu exchange te dio otra cantidad (comisiones), corrígela aquí.' : 'Se calcula sola. Si tu exchange te dio otra cantidad (por comisiones), escríbela aquí.';
+    const out = [];
+    if (sym && qty > 0 && usd >= 0) {
+      const pos = store.state.positions[sym];
+      out.push(['Compras', fmt.qty(qty) + ' ' + sym + ' por ' + fmt.usd(usd)]);
+      if (pos && pos.qty > 0) {
+        const nq = pos.qty + qty;
+        out.push(['Tendrás', fmt.qty(nq) + ' ' + sym]);
+        out.push(['Precio promedio', fmt.price(pos.invested / pos.qty) + ' → ' + fmt.price((pos.invested + usd) / nq)]);
+      }
+      if ($('#buy-fromcash').checked) out.push(['Disponible después', fmt.usd(store.state.cash - usd)]);
+    }
+    $('#buy-summary').innerHTML = out.map((r) => '<div class="row"><span>' + esc(r[0]) + '</span><span class="pv">' + esc(r[1]) + '</span></div>').join('');
+  }
+  $('#buy-fromcash').addEventListener('change', buyUpdate);
+  $('#buy-date').addEventListener('change', buyUpdate);
+  $('#buy-live').addEventListener('click', async () => {
+    if (!buyF.sym) return;
+    try {
+      const p = isNum(buyF.live) ? buyF.live : await market.peekPrice(buyF.sym);
+      if (isNum(p)) { $('#buy-price').value = fmt.plain(p, 10); buyF.priceTouched = false; buyLink.touch('price'); }
+    } catch (e) { toast('No se pudo obtener el precio actual.', { err: true }); }
+  });
+
+  $('#form-buy').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const err = (m) => { $('#buy-err').textContent = m; };
+    const sym = buyF.sym;
+    if (!sym) return err('Elige una moneda.');
+    const usd = fmt.parse($('#buy-usd').value);
+    const qty = fmt.parse($('#buy-qty').value);
+    if (!(qty > 0)) return err('Escribe los dólares invertidos (y el precio) o las monedas recibidas.');
+    if (!(usd >= 0)) return err('El monto en USD no es válido.');
+    const fromCash = $('#buy-fromcash').checked;
+    if (fromCash && usd > store.state.cash + 0.005) return err('Tu disponible (' + fmt.usd(store.state.cash) + ') no alcanza. Desmarca «Pagar con mi disponible» o ajusta el monto.');
+    const wasTracked = store.tracked().includes(sym);
+    try {
+      store.commit('Compra de ' + sym, (s) => calc.buy(s, { sym, usd, qty, fromCash, ts: readDate('#buy-date') }));
+    } catch (ex) { return err(ex.message); }
+    store.setPref('fromCash', fromCash);
+    $('#dlg-buy').close();
+    if (!wasTracked) market.retrack();
+    toast('Compra registrada: ' + fmt.qty(qty) + ' ' + sym + ' por ' + fmt.usd(usd), { undo: true });
+  });
+
+  /* ---------- Venta ---------- */
+  const sellF = { sym: null };
+  const sellLink = linked($('#form-sell'), { usd: '#sell-usd', price: '#sell-price', qty: '#sell-qty' }, ['price', 'qty'], sellUpdate);
+
+  async function openSell(sym) {
+    const p = store.state.positions[sym];
+    if (!p) return;
+    $('#form-sell').reset();
+    sellF.sym = sym;
+    sellLink.reset(['price', 'qty']);
+    $('#sell-err').textContent = '';
+    $('#sell-title').textContent = 'Vender ' + sym;
+    $('#sell-date').value = localInput(Date.now());
+    $('#sell-tocash').checked = store.prefs.toCash !== false;
+    $('#sell-picked').innerHTML = pickedCard(sym);
+    const q = market.quote(sym);
+    if (q && isNum(q.price)) $('#sell-price').value = fmt.plain(q.price, 10);
+    sellLink.compute();
+    openDlg('dlg-sell');
+    paintLive();
+    setTimeout(() => $('#sell-qty').focus(), 40);
+    try {
+      const live = await market.peekPrice(sym);
+      if (sellF.sym === sym && isNum(live) && !$('#sell-price').classList.contains('calc') && !$('#sell-price').dataset.touched) { $('#sell-price').value = fmt.plain(live, 10); sellLink.compute(); }
+    } catch (e) { /* se queda el último precio */ }
+  }
+  $('#sell-price').addEventListener('input', () => { $('#sell-price').dataset.touched = '1'; });
+  $('#dlg-sell').addEventListener('close', () => { delete $('#sell-price').dataset.touched; });
+
+  function sellUpdate() {
+    const sym = sellF.sym;
+    const p = sym && store.state.positions[sym];
+    if (!p) return;
+    const qty = fmt.parse($('#sell-qty').value);
+    const price = fmt.parse($('#sell-price').value);
+    const usd = fmt.parse($('#sell-usd').value);
+    const avg = p.qty > 0 ? p.invested / p.qty : 0;
+    $('#sell-qty-hint').innerHTML = 'Tienes <b class="pv">' + esc(fmt.qty(p.qty) + ' ' + sym) + '</b> · precio promedio <b class="pv">' + esc(fmt.price(avg)) + '</b>';
+    const q = market.quote(sym);
+    $('#sell-price-hint').textContent = isNum(price) ? '= ' + fmt.price(price) + (q && isNum(q.price) && Math.abs(price / q.price - 1) > 0.001 ? ' · ' + fmt.pct(price / q.price - 1) + ' vs. actual' : '') : '';
+    $('#sell-usd-hint').textContent = isNum(usd) ? '= ' + fmt.usd(usd) : '';
+    const out = [];
+    if (qty > 0 && price >= 0) {
+      const over = qty > p.qty * (1 + 1e-9) + 1e-12;
+      if (over) out.push(['Atención', 'vendes más de lo que tienes']);
+      const qq = Math.min(qty, p.qty);
+      const cost = avg * qq;
+      const proceeds = qq * price;
+      const pnl = proceeds - cost;
+      out.push(['Costo de lo vendido', fmt.usd(cost)]);
+      out.push(['Ganancia realizada', fmt.usd(pnl, { sign: true }) + (cost > 0 ? ' (' + fmt.pct(pnl / cost) + ')' : '')]);
+      out.push(['Te quedarán', fmt.qty(Math.max(0, p.qty - qq)) + ' ' + sym]);
+      if ($('#sell-tocash').checked) out.push(['Disponible después', fmt.usd(store.state.cash + proceeds)]);
+    }
+    $('#sell-summary').innerHTML = out.map((r) => '<div class="row"><span>' + esc(r[0]) + '</span><span class="pv">' + esc(r[1]) + '</span></div>').join('');
+  }
+  $('#sell-tocash').addEventListener('change', sellUpdate);
+  $('#sell-pcts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pct]');
+    const p = sellF.sym && store.state.positions[sellF.sym];
+    if (!b || !p) return;
+    const pct = +b.dataset.pct;
+    $('#sell-qty').value = fmt.plain(pct === 1 ? p.qty : p.qty * pct, 10);
+    sellLink.touch('qty');
+  });
+  $('#sell-live').addEventListener('click', () => {
+    const q = market.quote(sellF.sym);
+    if (q && isNum(q.price)) { $('#sell-price').value = fmt.plain(q.price, 10); sellLink.touch('price'); }
+  });
+
+  $('#form-sell').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const err = (m) => { $('#sell-err').textContent = m; };
+    const sym = sellF.sym;
+    const p = store.state.positions[sym];
+    if (!p) return err('Ya no tienes esta posición.');
+    let qty = fmt.parse($('#sell-qty').value);
+    const price = fmt.parse($('#sell-price').value);
+    if (!(qty > 0)) return err('Escribe cuántas monedas vendes (o usa 25%, 50%, Todo).');
+    if (!(price >= 0)) return err('Escribe el precio de venta.');
+    if (qty > p.qty * (1 + 1e-9) + 1e-12) return err('No puedes vender más de ' + fmt.qty(p.qty) + ' ' + sym + '.');
+    if (Math.abs(qty - p.qty) <= p.qty * 1e-9) qty = p.qty;
+    const toCash = $('#sell-tocash').checked;
+    let entry;
+    try {
+      entry = store.commit('Venta de ' + sym, (s) => calc.sell(s, { sym, qty, price, toCash, ts: readDate('#sell-date') }));
+    } catch (ex) { return err(ex.message); }
+    store.setPref('toCash', toCash);
+    $('#dlg-sell').close();
+    toast('Venta registrada: ganancia realizada ' + fmt.usd(entry.pnl, { sign: true }) + (entry.closed ? '. Posición cerrada.' : ''), { undo: true });
+  });
+
+  /* ---------- Corregir posición ---------- */
+  let editSym = null;
+  function openEdit(sym, focus) {
+    const p = store.state.positions[sym];
+    if (!p) return;
+    editSym = sym;
+    $('#form-edit').reset();
+    $('#edit-err').textContent = '';
+    $('#edit-title').textContent = 'Corregir ' + sym;
+    $('#edit-picked').innerHTML = pickedCard(sym);
+    $('#edit-qty').value = fmt.plain(p.qty, 10);
+    $('#edit-inv').value = fmt.plain(p.invested, 2);
+    editUpdate();
+    openDlg('dlg-edit');
+    paintLive();
+    setTimeout(() => { const el = $(focus === 'invested' ? '#edit-inv' : '#edit-qty'); el.focus(); el.select(); }, 40);
+  }
+  function editUpdate() {
+    const p = editSym && store.state.positions[editSym];
+    if (!p) return;
+    const qty = fmt.parse($('#edit-qty').value);
+    const inv = fmt.parse($('#edit-inv').value);
+    $('#edit-qty-hint').textContent = 'Antes: ' + fmt.qty(p.qty) + ' ' + editSym + (isNum(qty) ? ' · ahora: ' + fmt.qty(qty) : '');
+    $('#edit-inv-hint').textContent = 'Antes: ' + fmt.usd(p.invested) + (isNum(inv) ? ' · ahora: ' + fmt.usd(inv) : '');
+    const q = market.quote(editSym);
+    const out = [];
+    if (qty > 0 && inv >= 0) {
+      out.push(['Precio promedio', fmt.price(p.qty > 0 ? p.invested / p.qty : NaN) + ' → ' + fmt.price(inv / qty)]);
+      if (q && isNum(q.price)) {
+        const pnl = qty * q.price - inv;
+        out.push(['Ganancia / pérdida actual', fmt.usd(pnl, { sign: true }) + (inv > 0 ? ' (' + fmt.pct(pnl / inv) + ')' : '')]);
+      }
+    }
+    out.push(['Disponible USD', 'no cambia']);
+    $('#edit-summary').innerHTML = out.map((r) => '<div class="row"><span>' + esc(r[0]) + '</span><span class="pv">' + esc(r[1]) + '</span></div>').join('');
+  }
+  $('#edit-qty').addEventListener('input', editUpdate);
+  $('#edit-inv').addEventListener('input', editUpdate);
+  $('#form-edit').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const sym = editSym;
+    const qty = fmt.parse($('#edit-qty').value);
+    const inv = fmt.parse($('#edit-inv').value);
+    if (!(qty >= 0)) { $('#edit-err').textContent = 'Cantidad de monedas no válida.'; return; }
+    if (!(inv >= 0)) { $('#edit-err').textContent = 'Monto invertido no válido.'; return; }
+    try {
+      store.commit('Corrección de ' + sym, (s) => calc.edit(s, { sym, qty, invested: inv, note: $('#edit-note').value.trim() }));
+    } catch (ex) { $('#edit-err').textContent = ex.message; return; }
+    $('#dlg-edit').close();
+    toast('Posición de ' + sym + ' corregida', { undo: true });
+  });
+
+  /* ---------- Seguir moneda ---------- */
+  coinPicker($('#watch-coin'), $('#watch-coin-list'), async (it) => {
+    try { watchSym(await resolvePick(it)); $('#dlg-watch').close(); } catch (e) { $('#watch-err').textContent = e.message; }
+  });
+  function openWatch() {
+    $('#watch-err').textContent = '';
+    $('#watch-quick').innerHTML = coins.QUICK.filter((s) => !store.tracked().includes(s)).map((s) => '<button type="button" class="chip-btn" data-watch="' + s + '">' + coinImg(s) + s + '</button>').join('');
+    openDlg('dlg-watch');
+    setTimeout(() => $('#watch-coin').focus(), 40);
+  }
+  function watchSym(sym) {
+    if (store.tracked().includes(sym)) { toast(sym + ' ya está en tu lista'); return; }
+    store.commit('Seguir ' + sym, (s) => { s.watch.push(sym); });
+    market.retrack();
+    toast('Siguiendo ' + sym, { undo: true });
+  }
+
+  /* ---------- Detalle de moneda ---------- */
+  let detailSym = null;
+  let chartCtl = null;
+  let chartReq = 0;
+  let chartAt = 0;
+
+  function openDetail(sym) {
+    if (!store.tracked().includes(sym)) return;
+    detailSym = sym;
+    renderDetail();
+    openDlg('dlg-detail');
+    loadChart();
+  }
+
+  function renderDetail() {
+    const sym = detailSym;
+    if (!sym) return;
+    makeSnap();
+    const r = snap.rows.get(sym);
+    if (!r) return;
+    const meta = store.coinMeta(sym);
+    const pos = store.state.positions[sym];
+    const range = store.prefs.chartRange || 'd30';
+    const avg = avgOf(sym);
+    const src = r.q.src === 'binance' ? 'Binance · ' + meta.pair : r.q.src === 'cg' ? 'CoinGecko (respaldo)' : r.q.src === 'fixed' ? 'Estable ≈ 1 USD' : 'Sin fuente de precios';
+    let h = '<div class="sheet-h">' + coinCell(sym, meta.name + ' · ' + src) +
+      '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
+      '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
+    h += '<section><div class="sec-t">Precio<span class="grow"></span><div class="seg" id="chart-tabs" role="group" aria-label="Periodo del gráfico">' +
+      calc.PERIODS.map((p) => '<button type="button" data-crange="' + p.id + '" aria-pressed="' + (p.id === range) + '">' + p.long + '</button>').join('') + '</div></div>' +
+      '<div class="fig" id="chart" tabindex="0" role="img" aria-label="Gráfico de precio de ' + esc(sym) + '"></div>' +
+      '<div class="legend-inline" style="margin-top:8px"><span><i style="width:16px;height:2px;background:var(--accent)"></i>Precio de cierre</span>' +
+      '<span><i style="width:14px;height:10px;background:var(--accent);opacity:.25"></i>Rango mínimo–máximo</span>' +
+      (isNum(avg) ? '<span><i style="width:16px;border-top:2px dashed var(--ink);opacity:.7"></i>Tu precio promedio</span>' : '') + '</div></section>';
+    h += '<section><div class="sec-t">Mínimos y máximos</div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Periodo</th><th>Mínimo</th><th class="l">Rango</th><th class="l">Máximo</th><th>Variación</th></tr></thead><tbody>';
+    for (const p of calc.PERIODS) {
+      const st = r.per ? r.per[p.id] : null;
+      h += '<tr><td class="l">' + p.long + '</td><td>' + L('rlo|' + sym + '|' + p.id) + '</td><td class="l">' + charts.rangeBar(st, avg, 'r|' + sym + '|' + p.id, store.prefs.privacy) +
+        '</td><td class="l">' + L('rhi|' + sym + '|' + p.id) + '</td><td>' + L('rchg|' + sym + '|' + p.id, 'chg') + marks(st) + '</td></tr>';
+    }
+    h += '</tbody></table></div><p class="muted small" style="margin-top:8px">● precio actual dentro del rango' + (isNum(avg) ? ' · | tu precio promedio' : '') + '. Variación = precio actual frente a la apertura del periodo.</p></section>';
+    if (pos) {
+      const stat = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
+      h += '<section><div class="sec-t">Tu posición</div><dl class="stats-grid">' +
+        stat('Monedas', '<span class="pv">' + esc(fmt.qty(pos.qty) + ' ' + sym) + '</span>') +
+        stat('Invertido', '<span class="pv">' + esc(fmt.usd(pos.invested)) + '</span>') +
+        stat('Precio promedio', '<span class="pv">' + esc(fmt.price(avg)) + '</span>') +
+        stat('Valor actual', L('value|' + sym, 'pv')) +
+        stat('Ganancia / pérdida', L('pnl|' + sym, 'pv') + ' ' + L('pnlPct|' + sym)) +
+        stat('Punto de equilibrio', L('be|' + sym)) + '</dl></section>';
+      h += '<section><div class="sec-t">Escenarios con tu posición</div><div class="scen">';
+      for (const [pid, w, label] of [['d365', 'hi', 'Si vuelve al máximo de 1 año'], ['d30', 'hi', 'Si llega al máximo de 30 días'], ['d30', 'lo', 'Si cae al mínimo de 30 días'], ['d365', 'lo', 'Si cae al mínimo de 1 año']]) {
+        if (!r.per || !r.per[pid]) continue;
+        const k = sym + '|' + pid + '|' + w;
+        h += '<div class="row"><span>' + label + ' (' + L('scx|' + k) + ')</span><span>' + L('scv|' + k, 'pv') + ' · ' + L('scp|' + k, 'pv') + '</span></div>';
+      }
+      h += '</div></section>';
+      h += '<div class="sheet-actions"><button type="button" class="btn primary" data-act="buy" data-sym="' + esc(sym) + '">' + ICON.plus + 'Comprar más</button>' +
+        '<button type="button" class="btn" data-act="sell" data-sym="' + esc(sym) + '">' + ICON.minus + 'Vender</button>' +
+        '<button type="button" class="btn" data-act="edit" data-sym="' + esc(sym) + '">' + ICON.pencil + 'Corregir posición</button>' +
+        '<button type="button" class="btn danger" data-act="remove" data-sym="' + esc(sym) + '">' + ICON.trash + 'Eliminar</button></div>';
+    } else {
+      h += '<div class="sheet-actions"><button type="button" class="btn primary" data-act="buy" data-sym="' + esc(sym) + '">' + ICON.plus + 'Registrar compra</button>' +
+        '<button type="button" class="btn" data-act="unwatch" data-sym="' + esc(sym) + '">Dejar de seguir</button></div>';
+    }
+    h += '</div>';
+    $('#detail-in').innerHTML = h;
+  }
+
+  async function loadChart() {
+    const sym = detailSym;
+    const el = $('#chart');
+    if (!sym || !el) return;
+    const range = store.prefs.chartRange || 'd30';
+    const req = ++chartReq;
+    $$('#chart-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.crange === range)));
+    el.classList.add('loading');
+    try {
+      const pts = await market.chartSeries(sym, range);
+      if (req !== chartReq || !el.isConnected) return;
+      if (chartCtl) chartCtl.destroy();
+      chartCtl = charts.priceChart(el, pts, { range, avg: avgOf(sym), privacy: store.prefs.privacy });
+      chartAt = Date.now();
+    } catch (e) {
+      if (req !== chartReq || !el.isConnected) return;
+      if (chartCtl) { chartCtl.destroy(); chartCtl = null; }
+      el.innerHTML = '<div class="fig-msg">No se pudo cargar el gráfico (' + esc(e.message) + '). Intenta de nuevo en unos segundos.</div>';
+    } finally {
+      if (req === chartReq) el.classList.remove('loading');
+    }
+  }
+  $('#dlg-detail').addEventListener('close', () => {
+    detailSym = null;
+    if (chartCtl) { chartCtl.destroy(); chartCtl = null; }
+    $('#detail-in').innerHTML = '';
+  });
+
+  /* ---------- Ajustes, respaldo, CSV ---------- */
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  const today = () => localInput(Date.now()).slice(0, 10);
+
+  function buildCSV() {
+    const es = fmt.getStyle() === 'es';
+    const sep = es ? ';' : ',';
+    const n = (x, d) => (isNum(x) ? (es ? x.toFixed(d).replace('.', ',') : x.toFixed(d)) : '');
+    const q = (s) => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+    const row = (a) => a.join(sep);
+    const L2 = [];
+    const T = makeSnap().T;
+    L2.push(row([q('Posiciones al ' + fmt.dateTime(Date.now()))]));
+    L2.push(row(['Moneda', 'Nombre', 'Monedas', 'Invertido USD', 'Precio promedio', 'Precio actual', 'Valor actual USD', 'Ganancia/pérdida USD', 'Ganancia/pérdida %'].map(q)));
+    for (const sym of Object.keys(store.state.positions)) {
+      const r = snap.rows.get(sym);
+      const m = r.m;
+      L2.push(row([q(sym), q(store.coinMeta(sym).name), n(m.qty, 10), n(m.invested, 2), n(m.avg, 10), n(r.q.price, 10), n(m.value, 2), n(m.pnl, 2), n(m.pnlPct * 100, 2)]));
+    }
+    L2.push(row([q('Disponible USD'), '', '', '', '', '', n(T.cash, 2)]));
+    L2.push(row([q('Total'), '', '', n(T.invested, 2), '', '', n(T.total, 2), n(T.pnl, 2), n(T.pnlPct * 100, 2)]));
+    L2.push('');
+    L2.push(row([q('Movimientos')]));
+    L2.push(row(['Fecha', 'Tipo', 'Moneda', 'Cantidad', 'Precio USD', 'Total USD', 'Ganancia realizada USD', 'Nota'].map(q)));
+    for (const e of store.state.history) {
+      L2.push(row([q(localInput(e.ts).replace('T', ' ')), q((TYPE[e.type] || [e.type])[0]), q(e.sym || 'USD'), n(e.qty, 10), n(e.price, 10), n(e.usd, 2), e.type === 'sell' ? n(e.pnl, 2) : '', q(e.note || '')]));
+    }
+    return '﻿' + L2.join('\r\n');
+  }
+
+  function openSettings() {
+    $$('#set-theme input').forEach((i) => { i.checked = i.value === (store.prefs.theme || 'auto'); });
+    $$('#set-num input').forEach((i) => { i.checked = i.value === (store.prefs.numStyle || 'en'); });
+    openDlg('dlg-settings');
+  }
+  $('#set-theme').addEventListener('change', (e) => store.setPref('theme', e.target.value));
+  $('#set-num').addEventListener('change', (e) => store.setPref('numStyle', e.target.value));
+  $('#set-export').addEventListener('click', () => { download('control-cripto-respaldo-' + today() + '.json', store.exportJSON(), 'application/json'); toast('Respaldo descargado'); });
+  $('#set-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(store.exportJSON()); toast('Respaldo copiado. Pégalo en un archivo o correo para guardarlo.'); } catch (e) { toast('No se pudo copiar; usa «Exportar respaldo».', { err: true }); }
+  });
+  $('#set-import').addEventListener('click', () => $('#set-file').click());
+  $('#set-file').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const text = await f.text();
+    if (!(await confirmDlg('Importar respaldo', 'Esto reemplaza las posiciones, el disponible y los movimientos de este navegador por los del archivo «' + f.name + '». Podrás deshacerlo.', 'Importar'))) return;
+    try { store.importJSON(text); market.retrack(); toast('Respaldo importado', { undo: true }); } catch (ex) { toast(ex.message, { err: true }); }
+  });
+  $('#set-csv').addEventListener('click', () => download('control-cripto-' + today() + '.csv', buildCSV(), 'text/csv;charset=utf-8'));
+  $('#set-demo').addEventListener('click', () => askDemo());
+  $('#set-reset').addEventListener('click', async () => {
+    if (!(await confirmDlg('Borrar todo', 'Se borran tus posiciones, disponible y movimientos de este navegador. Te recomendamos exportar un respaldo antes. Podrás deshacerlo mientras no recargues la página.', 'Borrar todo'))) return;
+    store.reset();
+    market.retrack();
+    $('#dlg-settings').close();
+    toast('Datos borrados', { undo: true });
+  });
+
+  async function askDemo() {
+    const has = Object.keys(store.state.positions).length || store.state.history.length;
+    if (has && !(await confirmDlg('Cargar datos de ejemplo', 'Los datos de ejemplo reemplazan tus posiciones actuales. Podrás deshacerlo.', 'Cargar ejemplo'))) return;
+    store.loadDemo();
+    market.retrack();
+    if ($('#dlg-settings').open) $('#dlg-settings').close();
+    toast('Datos de ejemplo cargados con precios reales', { undo: true });
+  }
+
+  /* ---------------- Preferencias ---------------- */
+  function effectiveTheme() {
+    const t = store.prefs.theme;
+    if (t === 'dark' || t === 'light') return t;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function applyPrefs() {
+    const p = store.prefs;
+    fmt.setStyle(p.numStyle);
+    if (p.theme === 'dark' || p.theme === 'light') document.documentElement.setAttribute('data-theme', p.theme);
+    else document.documentElement.removeAttribute('data-theme');
+    document.body.classList.toggle('privacy', !!p.privacy);
+    const bp = $('#btn-privacy');
+    bp.setAttribute('aria-pressed', String(!!p.privacy));
+    bp.innerHTML = p.privacy ? ICON.eyeOff : ICON.eye;
+    bp.title = p.privacy ? 'Mostrar montos (P)' : 'Ocultar montos (P)';
+    const dark = effectiveTheme() === 'dark';
+    $('#btn-theme').innerHTML = dark ? ICON.sun : ICON.moon;
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#070d1a' : '#eef2f8');
+  }
+  const togglePrivacy = () => store.setPref('privacy', !store.prefs.privacy);
+  function refreshNow() { $('#btn-refresh').classList.add('spin'); market.refresh(); }
+
+  /* ---------------- Eventos globales ---------------- */
+  document.addEventListener('click', async (e) => {
+    const t = e.target;
+    const close = t.closest('[data-close]');
+    if (close) { close.closest('dialog').close(); return; }
+    const sortB = t.closest('[data-sort]');
+    if (sortB) {
+      const k = sortB.dataset.sort;
+      const cur = store.prefs.sort || {};
+      store.setPref('sort', { key: k, dir: cur.key === k ? -cur.dir : (k === 'sym' ? 1 : -1) });
+      return;
+    }
+    const ed = t.closest('[data-edit]');
+    if (ed) { startInlineEdit(ed); return; }
+    const pick = t.closest('[data-pick]');
+    if (pick) { pickBuy(pick.dataset.pick); return; }
+    const wq = t.closest('[data-watch]');
+    if (wq) { watchSym(wq.dataset.watch); $('#dlg-watch').close(); return; }
+    const tab = t.closest('#rng-tabs [data-tab]');
+    if (tab) { store.setPref('rangeTab', tab.dataset.tab); return; }
+    const cr = t.closest('[data-crange]');
+    if (cr) { store.prefs.chartRange = cr.dataset.crange; store.setPref('chartRange', cr.dataset.crange); loadChart(); return; }
+    const act = t.closest('[data-act]');
+    if (act) {
+      const sym = act.dataset.sym;
+      switch (act.dataset.act) {
+        case 'buy': openBuy(sym); break;
+        case 'sell': openSell(sym); break;
+        case 'edit': openEdit(sym); break;
+        case 'open': openDetail(sym); break;
+        case 'demo': askDemo(); break;
+        case 'watchdlg': openWatch(); break;
+        case 'histall': store.setPref('histAll', !store.prefs.histAll); break;
+        case 'csv': download('control-cripto-' + today() + '.csv', buildCSV(), 'text/csv;charset=utf-8'); break;
+        case 'buychange': buyF.sym = null; $('#buy-picked').hidden = true; $('#buy-coin-field').hidden = false; $('#buy-title').textContent = 'Agregar compra'; buyUpdate(); $('#buy-coin').focus(); break;
+        case 'pricedate': {
+          const ts = readDate('#buy-date');
+          act.disabled = true;
+          try {
+            const p = await market.priceAt(buyF.sym, ts);
+            if (isNum(p)) { $('#buy-price').value = fmt.plain(p, 10); buyF.priceTouched = true; buyLink.touch('price'); toast('Precio de ' + buyF.sym + ' el ' + fmt.dateTime(ts) + ': ' + fmt.price(p)); }
+            else toast('No hay precio para esa fecha.', { err: true });
+          } catch (ex) { toast('No se pudo obtener el precio de esa fecha.', { err: true }); }
+          act.disabled = false;
+          break;
+        }
+        case 'unwatch':
+          store.commit('Dejar de seguir ' + sym, (s) => { s.watch = s.watch.filter((x) => x !== sym); });
+          if ($('#dlg-detail').open && detailSym === sym) $('#dlg-detail').close();
+          market.retrack();
+          toast('Ya no sigues ' + sym, { undo: true });
+          break;
+        case 'remove':
+          if (!(await confirmDlg('Eliminar ' + sym, 'Se borra la posición de ' + sym + ' sin registrar una venta (úsalo si la agregaste por error). Para vender usa «Vender». Podrás deshacerlo.', 'Eliminar'))) return;
+          store.commit('Eliminar ' + sym, (s) => calc.remove(s, sym));
+          $('#dlg-detail').close();
+          market.retrack();
+          toast('Posición de ' + sym + ' eliminada', { undo: true });
+          break;
+        case 'cleardemo':
+          if (!(await confirmDlg('Empezar con mis datos', 'Se borran los datos de ejemplo para que registres tus propias compras.', 'Borrar ejemplo'))) return;
+          store.reset();
+          market.retrack();
+          toast('Listo: registra tu primera compra', { undo: true });
+          break;
+        default: break;
+      }
+      return;
+    }
+    const row = t.closest('[data-open]');
+    if (row && !t.closest('button, input, a, label, select')) openDetail(row.dataset.open);
+  });
+
+  for (const d of $$('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('dialog[open]')) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'n') { e.preventDefault(); openBuy(); }
+    else if (k === 'p') { e.preventDefault(); togglePrivacy(); }
+    else if (k === 'r') { e.preventDefault(); refreshNow(); }
+    else if ((k === 'enter' || k === ' ') && t && t.matches && t.matches('[data-open]')) { e.preventDefault(); openDetail(t.dataset.open); }
+  });
+
+  $('#pos-q').addEventListener('input', (e) => { posQuery = e.target.value; renderPositions(); paintLive(); });
+
+  /* ---------------- Inicio ---------------- */
+  let trackedKey = '';
+  function init() {
+    store.load();
+    applyPrefs();
+    $('#btn-buy').innerHTML = ICON.plus + 'Agregar compra';
+    $('#btn-watch').innerHTML = ICON.eyePlus + 'Seguir moneda';
+    $('#btn-refresh').innerHTML = ICON.refresh;
+    $('#btn-settings').innerHTML = ICON.gear;
+    $('#set-export').innerHTML = ICON.download + 'Exportar respaldo';
+    $('#set-copy').innerHTML = ICON.copy + 'Copiar respaldo';
+    $('#set-import').innerHTML = ICON.upload + 'Importar respaldo';
+    $('#set-csv').innerHTML = ICON.table + 'Exportar a Excel (CSV)';
+    $$('dialog .modal-h [data-close]').forEach((b) => { b.innerHTML = ICON.x; });
+    $('#btn-buy').addEventListener('click', () => openBuy());
+    $('#btn-watch').addEventListener('click', openWatch);
+    $('#btn-privacy').addEventListener('click', togglePrivacy);
+    $('#btn-theme').addEventListener('click', () => store.setPref('theme', effectiveTheme() === 'dark' ? 'light' : 'dark'));
+    $('#btn-refresh').addEventListener('click', refreshNow);
+    $('#btn-settings').addEventListener('click', openSettings);
+    if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
+
+    store.on((kind) => {
+      if (kind === 'prefs') applyPrefs();
+      const key = store.tracked().sort().join(',');
+      if (key !== trackedKey) { trackedKey = key; market.retrack(); }
+      renderAll();
+      if (detailSym && $('#dlg-detail').open) {
+        if (!store.tracked().includes(detailSym)) $('#dlg-detail').close();
+        else if (kind === 'state') { renderDetail(); loadChart(); }
+      }
+    });
+    market.on('tick', paintLive);
+    market.on('data', () => {
+      scheduleRender();
+      if (detailSym && $('#dlg-detail').open && Date.now() - chartAt > 60000) loadChart();
+    });
+    market.on('status', renderStatus);
+    trackedKey = store.tracked().sort().join(',');
+    renderAll();
+    renderStatus();
+    market.start();
+    setInterval(() => { if (!document.hidden && !editing) scheduleRender(); }, 60000);
+    setInterval(() => { if (pendingRender && !editing) renderAll(); }, 1000);
+    window.CC.ui = { renderAll, paintLive, openBuy, openDetail };
+  }
+  init();
+})(window.CC = window.CC || {});

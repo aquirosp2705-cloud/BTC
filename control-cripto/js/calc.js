@@ -1,0 +1,259 @@
+/* Matemática del portafolio: métricas por posición, totales, rangos por periodo
+   y operaciones (compra, venta, corrección). Funciones puras, testeables en Node. */
+(function (root, factory) {
+  const mod = factory();
+  if (typeof module === 'object' && module.exports) module.exports = mod;
+  else (root.CC = root.CC || {}).calc = mod;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DAY = 86400000;
+  const EPS = 1e-12;
+  const isNum = (x) => typeof x === 'number' && isFinite(x);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  /* ---------------- Periodos ----------------
+     PERIODS: Hoy = desde las 00:00 de hoy (hora local); 7D/30D/1A = desde las 00:00 de hace N días.
+     Se calculan con velas diarias en la zona horaria del usuario. */
+  const PERIODS = [
+    { id: 'd0', days: 0, label: 'Hoy', long: 'Hoy' },
+    { id: 'd7', days: 7, label: '7D', long: '7 días' },
+    { id: 'd30', days: 30, label: '30D', long: '30 días' },
+    { id: 'd365', days: 365, label: '1A', long: '1 año' },
+  ];
+
+  function startOfDay(ts) {
+    const d = new Date(ts);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  /* Zona horaria para el parámetro timeZone de Binance: "-5:00", "+5:30", "0" */
+  function tzParam(date) {
+    const off = -(date || new Date()).getTimezoneOffset();
+    if (off === 0) return '0';
+    const a = Math.abs(off);
+    return (off < 0 ? '-' : '+') + Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0');
+  }
+
+  function statsFrom(open, lo, hi, last, since, partial) {
+    return {
+      open, low: lo, high: hi, last, since, partial: !!partial,
+      chg: open > 0 ? last / open - 1 : NaN,
+      fromLow: lo > 0 ? last / lo - 1 : NaN,
+      fromHigh: hi > 0 ? last / hi - 1 : NaN,
+      pos: hi > lo ? Math.min(1, Math.max(0, (last - lo) / (hi - lo))) : 0.5,
+    };
+  }
+
+  /* daily: [[t, o, h, l, c], ...] ascendente (t = apertura de la vela).
+     slack: tolerancia (ms) para velas alineadas a otra zona horaria (datos aproximados). */
+  function periodStats(daily, price, todayStart, days, slack) {
+    if (!daily || !daily.length) return null;
+    const last = isNum(price) ? price : daily[daily.length - 1][4];
+    if (!isNum(last)) return null;
+    const from = todayStart - days * DAY - (slack || 0);
+    let i = daily.length;
+    while (i > 0 && daily[i - 1][0] >= from) i--;
+    if (i === daily.length) {
+      if (days !== 0) return null;
+      // Aún no llega la vela de hoy (cambio de día): el día abre en el último cierre.
+      const open = daily[daily.length - 1][4];
+      return statsFrom(open, Math.min(open, last), Math.max(open, last), last, todayStart, false);
+    }
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = i; k < daily.length; k++) {
+      if (daily[k][3] < lo) lo = daily[k][3];
+      if (daily[k][2] > hi) hi = daily[k][2];
+    }
+    lo = Math.min(lo, last);
+    hi = Math.max(hi, last);
+    const partial = i === 0 && daily[0][0] > from + DAY;
+    return statsFrom(daily[i][1], lo, hi, last, daily[i][0], partial);
+  }
+
+  /* Rango sobre una serie simple de precios (p. ej. sparkline horario de CoinGecko). */
+  function seriesStats(prices, price, since, chgOverride) {
+    const pts = (prices || []).filter(isNum);
+    if (!pts.length && !isNum(price)) return null;
+    const last = isNum(price) ? price : pts[pts.length - 1];
+    let lo = last;
+    let hi = last;
+    for (const p of pts) { if (p < lo) lo = p; if (p > hi) hi = p; }
+    let open = pts.length ? pts[0] : last;
+    if (isNum(chgOverride) && chgOverride > -1) open = last / (1 + chgOverride);
+    return statsFrom(open, Math.min(lo, open), Math.max(hi, open), last, since, false);
+  }
+
+  /* Velas aproximadas a partir de puntos [t, precio] (CoinGecko market_chart). */
+  function candlesFromPoints(points) {
+    const out = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const [t, a] = points[i];
+      const b = points[i + 1][1];
+      if (!isNum(a) || !isNum(b)) continue;
+      // Si el siguiente punto es del mismo día (el "ahora"), cierra la vela de hoy.
+      out.push([t, a, Math.max(a, b), Math.min(a, b), b]);
+    }
+    return out;
+  }
+
+  /* ---------------- Posiciones ---------------- */
+  function positionMetrics(pos, price) {
+    const qty = pos && isNum(pos.qty) ? pos.qty : 0;
+    const invested = pos && isNum(pos.invested) ? pos.invested : 0;
+    const avg = qty > EPS ? invested / qty : NaN;
+    const value = isNum(price) ? qty * price : NaN;
+    const pnl = isNum(value) ? value - invested : NaN;
+    const pnlPct = invested > EPS && isNum(pnl) ? pnl / invested : NaN;
+    // Cuánto debe moverse el precio para llegar a tu precio promedio (punto de equilibrio)
+    const toBreakEven = isNum(avg) && isNum(price) && price > 0 ? avg / price - 1 : NaN;
+    return { qty, invested, avg, value, pnl, pnlPct, toBreakEven };
+  }
+
+  /* quote(sym) → { price, dayOpen } */
+  function totals(state, quote) {
+    const out = {
+      invested: 0, value: 0, pnl: 0, pnlBase: 0, pnlPct: NaN, cash: isNum(state.cash) ? state.cash : 0,
+      dayPnl: 0, dayBase: 0, dayPct: NaN, total: 0, missing: [], count: 0, realized: isNum(state.realized) ? state.realized : 0,
+    };
+    for (const sym of Object.keys(state.positions || {})) {
+      const p = state.positions[sym];
+      const q = quote(sym) || {};
+      const m = positionMetrics(p, q.price);
+      out.count++;
+      out.invested += m.invested;
+      if (isNum(m.value)) {
+        out.value += m.value;
+        out.pnl += m.pnl;
+        out.pnlBase += m.invested;
+        if (isNum(q.dayOpen) && q.dayOpen > 0) {
+          out.dayPnl += m.qty * (q.price - q.dayOpen);
+          out.dayBase += m.qty * q.dayOpen;
+        }
+      } else if (m.qty > EPS) {
+        out.missing.push(sym);
+      }
+    }
+    out.pnlPct = out.pnlBase > EPS ? out.pnl / out.pnlBase : NaN;
+    out.dayPct = out.dayBase > EPS ? out.dayPnl / out.dayBase : NaN;
+    out.total = out.value + out.cash;
+    out.totalPnl = out.pnl + out.realized;
+    return out;
+  }
+
+  /* ---------------- Operaciones ----------------
+     Mutan el estado recibido (el store guarda una copia para Deshacer) y devuelven el movimiento. */
+  function ensureLists(s) {
+    s.positions = s.positions || {};
+    s.watch = s.watch || [];
+    s.history = s.history || [];
+    if (!isNum(s.cash)) s.cash = 0;
+    if (!isNum(s.realized)) s.realized = 0;
+  }
+
+  function log(s, entry) {
+    const e = Object.assign({ id: uid(), ts: Date.now() }, entry);
+    s.history.unshift(e);
+    if (s.history.length > 2000) s.history.length = 2000;
+    return e;
+  }
+
+  function buy(s, a) {
+    ensureLists(s);
+    if (!a || !a.sym) throw new Error('Elige una moneda.');
+    if (!(a.usd >= 0) || !(a.qty > 0)) throw new Error('Monto o cantidad no válidos.');
+    let p = s.positions[a.sym];
+    if (!p) {
+      p = s.positions[a.sym] = { qty: 0, invested: 0, created: a.ts || Date.now() };
+      s.watch = s.watch.filter((x) => x !== a.sym);
+    }
+    p.qty += a.qty;
+    p.invested += a.usd;
+    p.updated = Date.now();
+    if (a.fromCash) s.cash -= a.usd;
+    return log(s, {
+      ts: a.ts || Date.now(), type: 'buy', sym: a.sym, qty: a.qty, usd: a.usd,
+      price: a.usd / a.qty, cash: a.fromCash ? -a.usd : 0, note: a.note || '',
+    });
+  }
+
+  function sell(s, a) {
+    ensureLists(s);
+    const p = s.positions[a.sym];
+    if (!p) throw new Error('No tienes ' + a.sym + ' en tu portafolio.');
+    if (!(a.qty > 0)) throw new Error('Cantidad no válida.');
+    if (!(a.price >= 0)) throw new Error('Precio no válido.');
+    const tol = Math.max(EPS, p.qty * 1e-9);
+    if (a.qty > p.qty + tol) throw new Error('No puedes vender más de lo que tienes.');
+    const qty = Math.min(a.qty, p.qty);
+    const avg = p.qty > EPS ? p.invested / p.qty : 0;
+    const cost = avg * qty;
+    const proceeds = qty * a.price;
+    const pnl = proceeds - cost;
+    p.qty -= qty;
+    p.invested -= cost;
+    p.updated = Date.now();
+    let closed = false;
+    if (p.qty <= tol) {
+      delete s.positions[a.sym];
+      if (!s.watch.includes(a.sym)) s.watch.push(a.sym);
+      closed = true;
+    } else if (p.invested < 0) {
+      p.invested = 0;
+    }
+    s.realized += pnl;
+    if (a.toCash) s.cash += proceeds;
+    return log(s, {
+      ts: a.ts || Date.now(), type: 'sell', sym: a.sym, qty, usd: proceeds, price: a.price,
+      cost, pnl, cash: a.toCash ? proceeds : 0, closed, note: a.note || '',
+    });
+  }
+
+  function edit(s, a) {
+    ensureLists(s);
+    const p = s.positions[a.sym];
+    if (!p) throw new Error('No tienes ' + a.sym + ' en tu portafolio.');
+    if (!(a.qty >= 0) || !(a.invested >= 0)) throw new Error('Cantidad o monto no válidos.');
+    const prev = { qty: p.qty, invested: p.invested };
+    p.qty = a.qty;
+    p.invested = a.invested;
+    p.updated = Date.now();
+    if (p.qty <= EPS && p.invested <= EPS) {
+      delete s.positions[a.sym];
+      if (!s.watch.includes(a.sym)) s.watch.push(a.sym);
+    }
+    return log(s, {
+      type: 'adjust', sym: a.sym, qty: a.qty - prev.qty, usd: a.invested - prev.invested,
+      from: prev, to: { qty: a.qty, invested: a.invested }, note: a.note || '',
+    });
+  }
+
+  function remove(s, sym) {
+    ensureLists(s);
+    const p = s.positions[sym];
+    if (!p) return null;
+    delete s.positions[sym];
+    return log(s, { type: 'remove', sym, qty: -p.qty, usd: -p.invested, from: { qty: p.qty, invested: p.invested } });
+  }
+
+  function setCash(s, value, note) {
+    ensureLists(s);
+    if (!isNum(value)) throw new Error('Monto no válido.');
+    const prev = s.cash;
+    s.cash = value;
+    return log(s, { type: 'cash', usd: value - prev, from: prev, to: value, note: note || '' });
+  }
+
+  /* Escenario: valor y G/P de una posición si el precio fuera `target`. */
+  function scenario(pos, target) {
+    const m = positionMetrics(pos, target);
+    return { price: target, value: m.value, pnl: m.pnl, pnlPct: m.pnlPct };
+  }
+
+  return {
+    DAY, EPS, PERIODS, isNum, uid, startOfDay, tzParam, periodStats, seriesStats, candlesFromPoints,
+    positionMetrics, totals, buy, sell, edit, remove, setCash, scenario,
+  };
+});

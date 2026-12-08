@@ -566,3 +566,37 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .ptable .tbl td, .ptable .tbl th { padding-left: 9px; padding-right: 9px; }
 .ptable .tbl th:first-child, .ptable .tbl td:first-child { padding-left: 18px; }
 .ptable .tbl th:last-child, .ptable .tbl td:last-child { padding-right: 18px; }
+
+/* ---------- Operaciones en campos de dólares ---------- */
+.field input.bad { border-color: var(--down); }
+.math-ops { display: none; gap: 6px; flex-wrap: wrap; }
+.math-ops button { min-width: 40px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font-size: 17px; font-weight: 600; }
+.math-ops button[data-op="="] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+@media (pointer: coarse) { .math-ops { display: flex; } }
+
+/* ---------- Sincronización con GitHub ---------- */
+.sync-btn { position: relative; }
+.sync-btn::after { content: ""; position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: transparent; border: 2px solid var(--panel); }
+.sync-btn[data-s="ok"]::after { background: var(--up); }
+.sync-btn[data-s="pending"]::after, .sync-btn[data-s="syncing"]::after { background: var(--warn); }
+.sync-btn[data-s="error"]::after, .sync-btn[data-s="conflict"]::after { background: var(--down); }
+.sync-btn[data-s="off"] { color: var(--ink-3); }
+.sync-btn[data-s="syncing"] svg { animation: blink 1.2s infinite; }
+.sync-box { display: grid; gap: 12px; }
+.sync-opt { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; background: var(--panel-2); }
+.sync-opt summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.sync-manual { display: grid; gap: 10px; margin-top: 10px; }
+.sync-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--ink-3); vertical-align: 1px; }
+.sync-dot[data-s="ok"] { background: var(--up); }
+.sync-dot[data-s="pending"], .sync-dot[data-s="syncing"] { background: var(--warn); }
+.sync-dot[data-s="error"], .sync-dot[data-s="conflict"] { background: var(--down); }
+#sync-status code { font-size: 12px; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- US$ en Inversión (al lado del valor total) ---------- */
+.hero-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 28px; }
+.hero-inv { padding-left: 22px; border-left: 1px solid var(--line); padding-bottom: 4px; }
+.hero-fig2 { font-size: clamp(24px, 3.4vw, 34px); line-height: 1.1; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; color: var(--ink-2); }
+.hero-inv-d { font-size: 13px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .hero-inv { padding-left: 0; border-left: 0; }
+}

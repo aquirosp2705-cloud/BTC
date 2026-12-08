@@ -118,8 +118,19 @@
   function patch(fn) {
     const res = fn(state);
     save();
-    emit('state');
+    emit('patch');
     return res;
+  }
+
+  /* Reemplaza todo con datos que llegaron de GitHub (otro dispositivo). Se puede deshacer. */
+  function replace(raw, label) {
+    const next = normalize(raw);
+    undoStack.push({ label: label || 'Datos de GitHub', snap: JSON.stringify(state) });
+    if (undoStack.length > 40) undoStack.shift();
+    state = next;
+    save();
+    emit('remote');
+    return state;
   }
 
   function undo() {
@@ -198,12 +209,12 @@
   // Otra pestaña cambió los datos → recargar
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', (e) => {
-      if (e.key === KEY) { load(); emit('state'); }
+      if (e.key === KEY) { load(); emit('external'); }
     });
   }
 
   CC.store = {
-    load, save, commit, patch, undo, canUndo: () => undoStack.length > 0, on: (fn) => listeners.add(fn),
+    load, save, commit, patch, replace, normalize, undo, canUndo: () => undoStack.length > 0, on: (fn) => listeners.add(fn),
     get state() { return state; }, get prefs() { return prefs; }, setPref,
     coinMeta, addCoin, tracked, exportJSON, importJSON, reset, loadDemo, storageOk: () => storageOk, cleanSym,
   };

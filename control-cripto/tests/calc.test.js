@@ -153,3 +153,27 @@ test('orden: sin disponible suficiente no se confirma; editar reinicia la alerta
   assert.equal(calc.cancelOrder(s, s.orders[0].id).sym, 'SOL');
   assert.equal(s.orders.length, 0);
 });
+
+test('orden: editar cantidad/USD de una orden que ya llegó conserva su dirección y el «¡Llegó!»', () => {
+  const s = fresh();
+  const o = calc.addOrder(s, { sym: 'BTC', side: 'buy', price: 48097, qty: 0.001, usd: 48.1, cash: true, cur: 50000 });
+  assert.equal(o.when, 'below');
+  const created = o.created;
+  s.orders[0].hitAt = 123;
+  s.orders[0].hitPrice = 48097;
+  // El precio actual (47,670) ya pasó el objetivo: antes esto invertía la orden a «compra stop».
+  calc.updateOrder(s, o.id, { sym: 'BTC', side: 'buy', price: 48097, qty: 0.000999, usd: 48.1, cash: false, note: '', cur: 47670 });
+  assert.equal(s.orders[0].when, 'below');
+  assert.equal(s.orders[0].hitAt, 123);
+  assert.equal(s.orders[0].created, created);
+  // Stop-loss editado sin precio actual: no se vuelve «al subir».
+  s.positions.ETH = { qty: 1, invested: 3000 };
+  calc.addOrder(s, { sym: 'ETH', side: 'sell', price: 2500, qty: 0.5, when: 'below' });
+  const sl = s.orders[1];
+  calc.updateOrder(s, sl.id, { sym: 'ETH', side: 'sell', price: 2400, qty: 0.5, cur: NaN });
+  assert.equal(s.orders[1].when, 'below');
+  // Cambiar el precio objetivo sí recalcula la dirección y reinicia la alerta.
+  calc.updateOrder(s, o.id, { sym: 'BTC', side: 'buy', price: 52000, qty: 0.001, cur: 50000 });
+  assert.equal(s.orders[0].when, 'above');
+  assert.equal(s.orders[0].hitAt, undefined);
+});

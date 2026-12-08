@@ -309,9 +309,16 @@
     if (!o) throw new Error('La orden ya no existe.');
     const n = Object.assign({}, o, a);
     checkOrder(s, n);
+    // Solo el precio objetivo, el tipo o la moneda definen la dirección: editar cantidad, USD o nota la conserva
+    // (y conserva el «¡Llegó!» si ya se activó).
+    const moved = !(Math.abs(n.price - o.price) <= Math.max(1e-12, o.price * 1e-9)) || n.side !== o.side || n.sym !== o.sym;
+    if (!moved) n.price = o.price;
     if (!(isNum(a.usd) && a.usd >= 0)) n.usd = n.qty * n.price;
-    if (!(a.when === 'below' || a.when === 'above')) n.when = orderWhen(n.side, n.price, a.cur);
-    if (n.price !== o.price || n.when !== o.when || n.side !== o.side || n.sym !== o.sym) { delete n.hitAt; delete n.hitPrice; n.created = Date.now(); }
+    if (a.when === 'below' || a.when === 'above') n.when = a.when;
+    else if (!moved) n.when = o.when;
+    else if (isNum(a.cur) && a.cur > 0) n.when = orderWhen(n.side, n.price, a.cur);
+    else n.when = n.side === o.side ? o.when : orderWhen(n.side, n.price, NaN);
+    if (moved || n.when !== o.when) { delete n.hitAt; delete n.hitPrice; n.created = Date.now(); }
     delete n.cur;
     Object.keys(o).forEach((k) => delete o[k]);
     Object.assign(o, n);

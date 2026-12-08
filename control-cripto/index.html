@@ -10,7 +10,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/styles.css?v=4">
 <script>
   (function () {
     try {
@@ -29,6 +29,7 @@
     </a>
     <div class="status" id="status" role="status" data-s="loading"><span class="dot"></span><span class="st-text">Cargando precios…</span><span class="st-time"></span></div>
     <div class="top-actions">
+      <button class="icon-btn sync-btn" id="btn-sync" type="button" data-s="off" title="Guardar en GitHub" aria-label="Guardar en GitHub"></button>
       <button class="icon-btn" id="btn-privacy" type="button" aria-pressed="false" title="Ocultar montos (P)" aria-label="Ocultar montos"></button>
       <button class="icon-btn" id="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema"></button>
       <button class="icon-btn" id="btn-refresh" type="button" title="Actualizar precios (R)" aria-label="Actualizar precios"></button>
@@ -43,8 +44,17 @@
   <section class="hero" aria-label="Resumen del portafolio">
     <div class="card hero-main">
       <div>
-        <p class="hero-label">Valor total del portafolio <span class="demo-tag" id="demo-tag" hidden>Datos de ejemplo</span></p>
-        <p class="hero-fig pv" data-k="total">$0.00</p>
+        <div class="hero-top">
+          <div>
+            <p class="hero-label">Valor total del portafolio <span class="demo-tag" id="demo-tag" hidden>Datos de ejemplo</span></p>
+            <p class="hero-fig pv" data-k="total">$0.00</p>
+          </div>
+          <div class="hero-inv" title="Todo el dinero que has puesto: lo invertido en cripto más tu disponible. Es el valor de hoy más la pérdida (o menos la ganancia).">
+            <p class="hero-label">US$ en Inversión</p>
+            <p class="hero-fig2 pv" data-k="inInv">$0.00</p>
+            <p class="hero-inv-d pv" data-k="inInvSub">Cripto invertido + disponible</p>
+          </div>
+        </div>
         <div class="hero-delta"><span class="chip pv" data-k="dayChip">—</span><span class="muted">hoy, desde las 00:00</span></div>
       </div>
       <div class="kpis">
@@ -128,7 +138,7 @@
       <div class="coin-picked" id="buy-picked" hidden></div>
       <div class="field">
         <label for="buy-usd">Dólares invertidos (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
-        <input id="buy-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500">
+        <input id="buy-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500 o 300+200" data-money>
         <small class="hint" id="buy-usd-hint"></small>
       </div>
       <div class="field">
@@ -177,7 +187,7 @@
       </div>
       <div class="field">
         <label for="sell-usd">Total recibido (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
-        <input id="sell-usd" type="text" inputmode="decimal" autocomplete="off">
+        <input id="sell-usd" type="text" inputmode="decimal" autocomplete="off" data-money>
         <small class="hint" id="sell-usd-hint"></small>
       </div>
       <div class="field">
@@ -205,7 +215,7 @@
       </div>
       <div class="field">
         <label for="edit-inv">Dólares invertidos (costo total)</label>
-        <input id="edit-inv" type="text" inputmode="decimal" autocomplete="off">
+        <input id="edit-inv" type="text" inputmode="decimal" autocomplete="off" data-money>
         <small class="hint" id="edit-inv-hint"></small>
       </div>
       <div class="field">
@@ -265,7 +275,7 @@
       </div>
       <div class="field">
         <label for="order-usd" id="order-usd-l">Dólares a invertir (USD)<span class="tag-calc" data-calc="usd" hidden>calculado</span></label>
-        <input id="order-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 200">
+        <input id="order-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 200 o 500/2" data-money>
         <small class="hint" id="order-usd-hint"></small>
       </div>
       <div class="field">
@@ -307,7 +317,7 @@
       <div class="init-extra">
         <div class="field">
           <label for="init-cash">Mi disponible USD (efectivo para comprar)</label>
-          <input id="init-cash" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+          <input id="init-cash" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 1000 o 600+400" data-money>
         </div>
         <div class="field">
           <label for="init-date">Fecha de compra (opcional)</label>
@@ -319,6 +329,21 @@
     </div>
     <div class="modal-f"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Guardar posiciones</button></div>
   </form>
+</dialog>
+
+<!-- Conflicto de sincronización -->
+<dialog id="dlg-conflict" class="modal" aria-labelledby="conflict-title">
+  <div class="modal-in">
+    <div class="modal-h"><h2 id="conflict-title">¿Qué versión conservo?</h2></div>
+    <div class="modal-b">
+      <p>Tus datos cambiaron en este dispositivo y también en GitHub (desde otro dispositivo). Elige cuál conservar; la otra queda en el historial de GitHub (y con «Deshacer»).</p>
+      <div class="summary" id="conflict-info"></div>
+    </div>
+    <div class="modal-f">
+      <button type="button" class="btn" id="conflict-local">Usar los de este dispositivo</button>
+      <button type="button" class="btn primary" id="conflict-remote">Usar los de GitHub</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Confirmación -->
@@ -350,9 +375,39 @@
           <label><input type="radio" name="num" value="es"> 1.234,56</label>
         </div>
       </div>
+      <div class="settings-sec" id="sync-sec">
+        <h3>Guardar en GitHub (iPhone, iPad y computador)</h3>
+        <p class="small" id="sync-status"></p>
+        <div id="sync-off" class="sync-box">
+          <div class="sync-opt" id="sync-flujo" hidden>
+            <p class="small">Este dispositivo ya está conectado a GitHub en tu app <b>Flujo</b>.</p>
+            <button type="button" class="btn primary" id="sync-use-flujo">Usar la conexión de Flujo</button>
+          </div>
+          <div class="sync-opt field" id="sync-key-box">
+            <label for="sync-key">Tu clave única de Flujo</label>
+            <div class="input-row"><input id="sync-key" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="La misma que usas para abrir Flujo"><button type="button" class="btn primary" id="sync-key-go">Conectar</button></div>
+            <small class="hint">Abre la misma conexión que usa Flujo. La clave no se guarda ni se envía a ningún lado.</small>
+          </div>
+          <details class="sync-opt" id="sync-manual">
+            <summary>Conectar con un token de GitHub</summary>
+            <div class="sync-manual">
+              <div class="field"><label for="sync-owner">Usuario de GitHub</label><input id="sync-owner" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="aquirosp2705-cloud"></div>
+              <div class="field"><label for="sync-repo">Repositorio privado</label><input id="sync-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="flujo-datos"></div>
+              <div class="field"><label for="sync-token">Token (fine-grained, con permiso Contents: lectura y escritura)</label><input id="sync-token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+              <p class="small muted"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear un token en GitHub</a>: elige solo tu repositorio privado y en «Repository permissions» pon «Contents: Read and write».</p>
+              <div><button type="button" class="btn" id="sync-token-go">Conectar</button></div>
+            </div>
+          </details>
+        </div>
+        <div id="sync-on" class="btn-grid" hidden>
+          <button type="button" class="btn" id="sync-now">Sincronizar ahora</button>
+          <button type="button" class="btn danger" id="sync-disconnect">Desconectar este dispositivo</button>
+        </div>
+        <p class="form-err" id="sync-err" role="alert"></p>
+      </div>
       <div class="settings-sec">
         <h3>Respaldo de tus datos</h3>
-        <p class="muted small">Tus posiciones viven en este navegador. Exporta un respaldo para pasarlas a otro equipo o celular, o para no perderlas si borras el navegador.</p>
+        <p class="muted small">Tus datos se guardan en este navegador (y en GitHub si lo conectaste arriba). Exporta un respaldo para tener una copia extra o pasarlos a otro equipo.</p>
         <div class="btn-grid">
           <button type="button" class="btn" id="set-export"></button>
           <button type="button" class="btn" id="set-copy"></button>
@@ -381,12 +436,14 @@
 
 <div id="toasts" aria-live="polite"></div>
 
-<script src="js/format.js"></script>
-<script src="js/calc.js"></script>
-<script src="js/coins.js"></script>
-<script src="js/store.js"></script>
-<script src="js/api.js"></script>
-<script src="js/charts.js"></script>
-<script src="js/app.js"></script>
+<script src="js/format.js?v=4"></script>
+<script src="js/calc.js?v=4"></script>
+<script src="js/coins.js?v=4"></script>
+<script src="js/store.js?v=4"></script>
+<script src="js/flujo-key.js?v=4"></script>
+<script src="js/sync.js?v=4"></script>
+<script src="js/api.js?v=4"></script>
+<script src="js/charts.js?v=4"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>

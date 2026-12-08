@@ -351,9 +351,12 @@
     try { s.close(); } catch (e) { /* nada */ }
   }
 
+  // Con órdenes pendientes se siguen revisando precios aunque la pestaña esté en segundo plano (para avisarte).
+  const keepAlive = () => (store.state.orders || []).some((o) => !o.hitAt);
+
   function wsConnect() {
     clearTimeout(wsTimer);
-    if (typeof WebSocket === 'undefined' || document.hidden) return;
+    if (typeof WebSocket === 'undefined' || (document.hidden && !keepAlive())) return;
     const pairs = syncTracked().filter((m) => srcOf(m) === 'binance').map((m) => m.pair.toLowerCase()).sort();
     const key = WSS[wsIdx] + '|' + pairs.join('/');
     if (ws && key === wsKey && ws.readyState <= 1) return;
@@ -452,9 +455,9 @@
   }
 
   function loop() {
-    if (document.hidden) return;
+    if (document.hidden && !keepAlive()) return;
     const live = wsLive();
-    const every = live ? 120000 : 20000;
+    const every = document.hidden ? 60000 : live ? 120000 : 20000;
     if (Date.now() - lastTickers > every || calc.startOfDay(Date.now()) !== lastDay) refresh(false);
     if (ws && ws.readyState === 1 && Date.now() - lastMsg > 30000) { wsClose(); wsConnect(); }
     if (!ws) wsConnect();

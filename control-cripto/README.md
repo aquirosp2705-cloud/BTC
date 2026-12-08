@@ -17,11 +17,23 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 - **Detalle por moneda**: gráfico de precio con tu precio promedio, punto de equilibrio y escenarios (si vuelve al máximo / cae al mínimo).
 - Ventas con **costo promedio** y ganancia realizada, historial de movimientos, **Deshacer**.
 - Exporta a **Excel (CSV)** y respaldo **JSON** (importar/exportar), modo oscuro, ocultar montos (tecla **P**), nueva compra (**N**), nueva orden (**O**), actualizar (**R**).
+- **US$ en Inversión** al lado del valor total: todo el dinero que has puesto (lo invertido en cripto + tu disponible) = valor de hoy + la pérdida.
+- En los campos de dólares puedes **hacer operaciones**: `300+200`, `1500/3`, `1000-10%`, `2.5x400` (en el celular aparece una barra con + − × ÷ % =).
+- **Guarda en GitHub** para ver lo mismo en iPhone, iPad y computador (ver abajo).
 - Funciona en el celular (se puede instalar como app desde el navegador).
+
+## Guardar en GitHub (iPhone, iPad y computador)
+
+Igual que la app Flujo: tus datos se guardan en tu **repositorio privado** (el mismo de Flujo, `flujo-datos`) en el archivo `cripto/portafolio.json`. Flujo no usa esa carpeta, así que no se mezclan.
+
+1. En el computador donde ya tienes tus datos: *Ajustes* (o el ícono de la nube) → **Guardar en GitHub** → **Usar la conexión de Flujo** o escribe tu **clave única de Flujo** → Conectar. Tus datos se suben.
+2. En el iPhone/iPad abre la misma dirección en Safari → ícono de la nube → tu clave única → Conectar. Aparecen tus datos.
+
+Cada cambio se sube solo a los pocos segundos (un commit por cambio: el historial de GitHub es tu copia de seguridad) y los otros dispositivos lo bajan al abrir la app, al volver a ella y cada minuto. Si cambiaste en dos dispositivos a la vez, la app pregunta qué versión conservar. Se niega a guardar en un repositorio público. También puedes conectar con un token *fine-grained* (permiso *Contents: Read and write* solo en tu repositorio privado).
 
 ## Privacidad
 
-Tus datos se guardan **solo en tu navegador** (localStorage). No hay servidor ni cuenta. Usa *Ajustes → Exportar respaldo* para no perderlos o pasarlos a otro dispositivo.
+Sin conectar GitHub, tus datos se guardan **solo en tu navegador** (localStorage). Conectado, se guardan además en tu repositorio privado; la conexión (token) queda solo en cada dispositivo y solo se envía a `api.github.com`. La clave única nunca se guarda. Usa *Ajustes → Exportar respaldo* para tener una copia extra.
 
 ## Fuentes de precios
 

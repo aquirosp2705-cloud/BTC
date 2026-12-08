@@ -106,7 +106,7 @@
 
   /* Lee números escritos a mano: "1,500" "1.500,25" "0,005" "$ 2 000.5" "1e-6".
      Si el texto es ambiguo usa el estilo elegido por el usuario. */
-  function parse(input) {
+  function parseNum(input) {
     if (typeof input === 'number') return isFinite(input) ? input : NaN;
     let s = String(input == null ? '' : input).trim();
     if (!s) return NaN;
@@ -133,6 +133,70 @@
     if (!/^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$/i.test(s)) return NaN;
     const n = parseFloat(s);
     return isFinite(n) ? n : NaN;
+  }
+
+  /* Lee un número o una operación: 300+200, 1500/3, (250+250)*2, 1000-10% (resta el 10 %), 2.5x400.
+     Cada número respeta el formato elegido (1,234.56 o 1.234,56). Devuelve NaN si no es válido. */
+  const OPS_RE = /[+*/()%×÷xX]|.-/;
+  function isExpr(input) {
+    const s = String(input == null ? '' : input).trim().replace(/−/g, '-').replace(/[\s  $'’_]|usd|usdt/gi, '');
+    return OPS_RE.test(s);
+  }
+  function parse(input) {
+    if (typeof input === 'number') return isFinite(input) ? input : NaN;
+    let s = String(input == null ? '' : input).trim();
+    if (!s) return NaN;
+    s = s.replace(/−|–/g, '-').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[\s  $'’_]|usd|usdt/gi, '');
+    if (!s) return NaN;
+    if (!/[+*/()%]|.-/.test(s)) return parseNum(s);
+    if (!/^[\d.,+\-*/()%]+$/.test(s)) return NaN;
+    const tk = s.match(/[\d.,]+|[+\-*/()%]/g) || [];
+    let i = 0;
+    const peek = () => tk[i];
+    function primary() {
+      const t = tk[i++];
+      if (t === '(') { const v = expr(); if (tk[i++] !== ')') throw 0; return v; }
+      if (t === '-') return -primary();
+      if (t === '+') return primary();
+      if (t == null || !/^[\d.,]+$/.test(t)) throw 0;
+      const v = parseNum(t);
+      if (!isFinite(v)) throw 0;
+      return v;
+    }
+    function factor() {
+      const v = primary();
+      if (peek() === '%') { i++; return { v: v / 100, pct: true }; }
+      return { v, pct: false };
+    }
+    function term() {
+      let f = factor();
+      let v = f.v;
+      let pct = f.pct;
+      while (peek() === '*' || peek() === '/') {
+        const op = tk[i++];
+        const g = factor();
+        v = op === '*' ? v * g.v : v / g.v;
+        pct = false;
+      }
+      return { v, pct };
+    }
+    function expr() {
+      let v = term().v;
+      while (peek() === '+' || peek() === '-') {
+        const op = tk[i++];
+        const t = term();
+        const d = t.pct ? v * t.v : t.v; // 1000-10% → 1000 − 100
+        v = op === '+' ? v + d : v - d;
+      }
+      return v;
+    }
+    try {
+      const v = expr();
+      if (i !== tk.length) return NaN;
+      return isFinite(v) ? v : NaN;
+    } catch (e) {
+      return NaN;
+    }
   }
 
   /* Número plano para inputs (sin separador de miles), respeta el estilo elegido */
@@ -171,6 +235,6 @@
 
   return {
     setStyle, getStyle: () => style, isNum, priceDecimals, usd, usdCompact, price, priceAxis, qty, pct, dir,
-    parse, plain, dateTime, date, dayMonth, monthYear, weekday, time, timeSec, ago, MINUS,
+    parse, parseNum, isExpr, plain, dateTime, date, dayMonth, monthYear, weekday, time, timeSec, ago, MINUS,
   };
 });

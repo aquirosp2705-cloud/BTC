@@ -1270,7 +1270,31 @@
         : 'Primero conecta <b>Guardar en GitHub</b> (más abajo) aquí; después, al abrir el ícono, ve a <b>Ajustes → Guardar en GitHub</b>, escribe tu clave única de Flujo y aparecen tus datos.') + '</p>';
   }
   const ol = (items) => '<ol>' + items.map((x) => '<li>' + x + '</li>').join('') + '</ol>';
+  // Plan B en Windows: acceso directo creado con Windows (no instala nada ni pide permisos; sirve en laptops del trabajo
+  // donde la empresa bloquea instalar apps desde el navegador). Con --app se abre en su propia ventana.
+  const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+  function winShortcut() {
+    const url = appUrl();
+    const chrome = browserKind() === 'chrome';
+    const exe = chrome ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+    const cmd = '"' + exe + '" --app=' + url;
+    const code = (t) => '<span class="copy-row"><code>' + esc(t) + '</code><button type="button" class="btn sm" data-act="copytxt" data-copy="' + esc(t) + '">Copiar</button></span>';
+    return '<div class="install-planb"><p><b>¿No te deja instalar o no aparece la opción?</b> (pasa en laptops del trabajo). Crea el ícono con Windows: funciona siempre y no pide permisos.</p>' + ol([
+      '<a class="btn sm" href="icons/control-cripto.ico" download="Control Cripto.ico">Descargar el ícono</a> y muévelo de Descargas a <b>Documentos</b> (para que no se borre).',
+      'En el escritorio: clic derecho → <b>Nuevo</b> → <b>Acceso directo</b>.',
+      'En «Escriba la ubicación del elemento» pega esto (abre la app en su propia ventana, con ' + (chrome ? 'Chrome' : 'Edge') + ' y tus mismos datos):' + code(cmd) +
+        '<span class="muted">Si al pulsar Siguiente Windows dice que no encuentra el archivo, pega en cambio solo la dirección (abre la app como pestaña del navegador):</span>' + code(url),
+      '<b>Siguiente</b> → nombre: <b>Control Cripto</b> → <b>Finalizar</b>.',
+      'Para poner el ícono: clic derecho en el acceso directo → <b>Propiedades</b> → <b>Cambiar icono…</b> → <b>Examinar…</b> → elige <b>Control Cripto.ico</b> en Documentos → <b>Aceptar</b> → <b>Aceptar</b>.',
+      'Opcional, para la barra de tareas: clic derecho en el ícono → <b>Anclar a la barra de tareas</b> (en Windows 11 primero «Mostrar más opciones»).',
+    ]) + '</div>';
+  }
   function installHow() {
+    const how = installSteps();
+    const k = browserKind();
+    return isWin() && (k === 'edge' || k === 'chrome' || k === 'firefox' || k === 'otro') ? how + winShortcut() : how;
+  }
+  function installSteps() {
     switch (browserKind()) {
       case 'edge': return '<p><b>En Edge:</b></p>' + ol([
         'Pulsa <b>Instalar app</b> (arriba a la derecha) o, en Edge, menú <b>…</b> → <b>Aplicaciones</b> → <b>Instalar este sitio como aplicación</b>.',
@@ -2174,6 +2198,9 @@
           toast('Listo: registra tu primera compra', { undo: true });
           break;
         case 'syncsetup': openSettings(true); break;
+        case 'copytxt':
+          try { await navigator.clipboard.writeText(act.dataset.copy || ''); toast('Copiado. Pégalo con Ctrl+V.'); } catch (ex) { toast('No se pudo copiar: selecciónalo y copia con Ctrl+C.', { err: true }); }
+          break;
         case 'install': doInstall(); break;
         case 'installnag': store.setPref('installNagOff', true); break;
         case 'syncnag': store.setPref('syncNagOff', true); break;

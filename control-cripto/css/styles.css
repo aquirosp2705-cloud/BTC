@@ -614,3 +614,8 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 
 .install-how ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
 .install-warn { padding: 8px 10px; border-radius: 10px; background: var(--warn-soft, rgba(234, 179, 8, .12)); }
+
+.install-planb { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); display: grid; gap: 6px; }
+.install-planb p { margin: 0; }
+.copy-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+.copy-row code { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); user-select: all; }

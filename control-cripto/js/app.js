@@ -279,7 +279,7 @@
     { k: 'price', label: 'Precio · 24h' },
     { k: 'qty', label: 'Monedas' },
     { k: 'invested', label: 'Invertido' },
-    { k: 'avg', label: 'Precio prom.', hide: 1 },
+    { k: 'avg', label: 'Precio prom.' },
     { k: 'value', label: 'Valor actual' },
     { k: 'pnl', label: 'Ganancia / pérdida' },
     { k: 'day', label: 'Hoy', hide: 1 },
@@ -357,7 +357,7 @@
         '<td>' + L('price|' + sym, 'live-price') + '<span class="sub-line">' + L('chg24|' + sym, 'chg') + '</span></td>' +
         '<td>' + editBtn('qty', sym, fmt.qty(r.pos.qty)) + '</td>' +
         '<td>' + editBtn('invested', sym, fmt.usd(r.pos.invested)) + '</td>' +
-        '<td class="col-hide-md"><span class="pv">' + esc(fmt.price(r.m.avg)) + '</span></td>' +
+        '<td><span class="pv avg-v">' + esc(fmt.price(r.m.avg)) + '</span></td>' +
         '<td>' + L('value|' + sym, 'pv', 'b') + '</td>' +
         '<td><div class="pnl">' + L('pnl|' + sym, 'pv', 'b') + L('pnlPct|' + sym) + '</div></td>' +
         '<td class="col-hide-md"><div class="pnl">' + L('day|' + sym, 'pv', 'b') + L('dayPct|' + sym) + '</div></td>' +
@@ -371,13 +371,13 @@
         '<div><dt>Invertido</dt><dd>' + editBtn('invested', sym, fmt.usd(r.pos.invested)) + '</dd></div>' +
         '<div><dt>Valor actual</dt><dd>' + L('value|' + sym, 'pv') + '</dd></div>' +
         '<div><dt>Ganancia / pérdida</dt><dd>' + L('pnl|' + sym, 'pv') + ' ' + L('pnlPct|' + sym) + '</dd></div>' +
-        '<div><dt>Precio promedio</dt><dd class="pv">' + esc(fmt.price(r.m.avg)) + '</dd></div>' +
+        '<div><dt>Precio promedio</dt><dd class="pv avg-v">' + esc(fmt.price(r.m.avg)) + '</dd></div>' +
         '<div><dt>Hoy</dt><dd>' + L('day|' + sym, 'pv') + '</dd></div>' +
         '</dl><div class="pcard-f"><button type="button" class="btn sm" data-act="buy" data-sym="' + esc(sym) + '">' + ICON.plus + 'Comprar</button>' +
         '<button type="button" class="btn sm" data-act="sell" data-sym="' + esc(sym) + '">' + ICON.minus + 'Vender</button>' +
         '<button type="button" class="btn sm" data-act="open" data-sym="' + esc(sym) + '">Detalle</button></div></article>';
     }
-    const foot = '<tr><td class="l">Total</td><td></td><td></td><td>' + L('invested', 'pv') + '</td><td class="col-hide-md"></td><td>' + L('cryptoVal', 'pv', 'b') +
+    const foot = '<tr><td class="l">Total</td><td></td><td></td><td>' + L('invested', 'pv') + '</td><td></td><td>' + L('cryptoVal', 'pv', 'b') +
       '</td><td><div class="pnl">' + L('pnl', 'pv', 'b') + L('pnlPct') + '</div></td><td class="col-hide-md"><div class="pnl">' + L('dayTot', 'pv', 'b') + L('dayTotPct') +
       '</div></td><td class="col-hide-md"></td><td class="col-hide-md"></td><td></td></tr>';
     body.innerHTML = '<div class="scroll ptable"><table class="tbl"><thead><tr>' + th + '</tr></thead><tbody>' +

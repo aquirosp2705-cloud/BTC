@@ -538,6 +538,41 @@
     return pts;
   }
 
+  /* ---------------- Velas japonesas (vista de velas y estudio) ----------------
+     Binance: velas reales con volumen (en USD), en tu zona horaria. Se piden 320 para que las medias
+     de 50 y 200 velas tengan historia. CoinGecko (respaldo): velas armadas con sus precios, sin volumen. */
+  const candleCache = new Map();
+  async function candles(sym, tf, force) {
+    const T = CC.study.tf(tf);
+    const m = entry(sym);
+    m.src = srcOf(m);
+    const key = sym + '|' + T.id + '|' + m.src;
+    const hit = candleCache.get(key);
+    if (!force && hit && Date.now() - hit.ts < 30000) return hit.data;
+    let data;
+    if (m.src === 'binance') {
+      const rows = await bGet('/api/v3/klines?symbol=' + m.pair + '&interval=' + T.id + '&limit=320&timeZone=' + encodeURIComponent(calc.tzParam()));
+      data = { src: 'binance', approx: false, list: (rows || []).map((r) => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7], end: r[6] })) };
+    } else if (m.src === 'cg') {
+      const days = { '15m': 1, '1h': 7, '4h': 30, '1d': 365, '1w': 365 }[T.id];
+      const rk = 'cg|' + m.cg + '|' + days; // 1 día y 1 semana usan la misma descarga
+      const raw = candleCache.get(rk);
+      let prices;
+      if (!force && raw && Date.now() - raw.ts < 60000) prices = raw.data;
+      else {
+        const j = await cgGet('/coins/' + encodeURIComponent(m.cg) + '/market_chart?vs_currency=usd&days=' + days);
+        prices = (j && j.prices) || [];
+        candleCache.set(rk, { ts: Date.now(), data: prices });
+      }
+      const off = -new Date().getTimezoneOffset() * 60000;
+      data = { src: 'cg', approx: true, list: CC.study.fromPoints(prices, T.ms, off) };
+    } else {
+      return { src: m.src, approx: false, list: [] };
+    }
+    candleCache.set(key, { ts: Date.now(), data });
+    return data;
+  }
+
   /* ---------------- Búsqueda de monedas ---------------- */
   let binList = null;
   async function binanceSymbols() {
@@ -670,7 +705,7 @@
   }
 
   CC.market = {
-    start, refresh: () => refresh(true), retrack, periods, quote, chartSeries, binanceSymbols, validatePair, cgSearch, peekPrice, priceAt, rangeSince,
+    start, refresh: () => refresh(true), retrack, periods, quote, chartSeries, candles, binanceSymbols, validatePair, cgSearch, peekPrice, priceAt, rangeSince,
     status, wsLive, get: (sym) => M.get(sym),
     on: (kind, fn) => listeners[kind].add(fn),
   };

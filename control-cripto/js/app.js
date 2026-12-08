@@ -1,7 +1,7 @@
 /* Interfaz: resumen, posiciones, mínimos/máximos, movimientos, formularios y detalle. */
 (function (CC) {
   'use strict';
-  const { fmt, calc, coins, store, market, charts } = CC;
+  const { fmt, calc, coins, store, market, charts, study } = CC;
   const esc = charts.esc;
   const isNum = calc.isNum;
   const $ = (s, r) => (r || document).querySelector(s);
@@ -34,6 +34,8 @@
     cloudOff: P('<path d="M3 3l18 18"/><path d="M7 18a5 5 0 0 1-1.6-9.7M9.6 6.3A6 6 0 0 1 19 9.5a4.3 4.3 0 0 1 1.6 7.4M17 18H7"/>'),
     install: P('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 7v6M9 10.5l3 3 3-3M8 20h8M12 16v4"/>'),
     eyePlus: P('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><path d="M12 9v6M9 12h6"/>'),
+    info: P('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+    candles: P('<path d="M7 3v4M7 17v4M17 2v3M17 15v7"/><rect x="4.5" y="7" width="5" height="10" rx="1"/><rect x="14.5" y="5" width="5" height="10" rx="1"/>'),
   };
 
   /* ---------------- Logos de monedas ---------------- */
@@ -1090,12 +1092,16 @@
     let h = '<div class="sheet-h">' + coinCell(sym, meta.name + ' · ' + src) +
       '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
       '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
+    const canCandles = r.q.src === 'binance' || r.q.src === 'cg';
     h += '<section><div class="sec-t">Precio<span class="grow"></span><div class="seg" id="chart-tabs" role="group" aria-label="Periodo del gráfico">' +
       calc.PERIODS.map((p) => '<button type="button" data-crange="' + p.id + '" aria-pressed="' + (p.id === range) + '">' + p.long + '</button>').join('') + '</div></div>' +
-      '<div class="fig" id="chart" tabindex="0" role="img" aria-label="Gráfico de precio de ' + esc(sym) + '"></div>' +
+      '<div class="fig' + (canCandles ? ' tap' : '') + '" id="chart" tabindex="0" role="img" aria-label="Gráfico de precio de ' + esc(sym) + (canCandles ? '. Toca o pulsa Enter para ver velas japonesas y un estudio sencillo' : '') + '"></div>' +
       '<div class="legend-inline" style="margin-top:8px"><span><i style="width:16px;height:2px;background:var(--accent)"></i>Precio de cierre</span>' +
       '<span><i style="width:14px;height:10px;background:var(--accent);opacity:.25"></i>Rango mínimo–máximo</span>' +
-      (isNum(avg) ? '<span><i style="width:16px;border-top:2px dashed var(--ink);opacity:.7"></i>Tu precio promedio</span>' : '') + '</div></section>';
+      (isNum(avg) ? '<span><i style="width:16px;border-top:2px dashed var(--ink);opacity:.7"></i>Tu precio promedio</span>' : '') + '</div>' +
+      (canCandles ? '<button type="button" class="candle-cta" data-act="candles" data-sym="' + esc(sym) + '">' + ICON.candles +
+        '<span><b>Ver velas y estudio</b><small>Toca el gráfico: velas japonesas por hora, día o semana y una lectura sencilla de la tendencia</small></span><span class="go" aria-hidden="true">›</span></button>' : '') +
+      '</section>';
     h += '<section><div class="sec-t">Mínimos y máximos</div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Periodo</th><th>Mínimo</th><th class="l">Rango</th><th class="l">Máximo</th><th>Variación</th></tr></thead><tbody>';
     for (const p of calc.PERIODS) {
       const st = r.per ? r.per[p.id] : null;
@@ -1169,6 +1175,214 @@
     detailSym = null;
     if (chartCtl) { chartCtl.destroy(); chartCtl = null; }
     $('#detail-in').innerHTML = '';
+  });
+  // Enter sobre el gráfico de precio abre las velas
+  $('#detail-in').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target && e.target.id === 'chart' && e.target.classList.contains('tap') && detailSym) { e.preventDefault(); openCandles(detailSym); }
+  });
+
+  /* ---------- Velas japonesas y estudio sencillo ---------- */
+  let candleSym = null;
+  let candleCtl = null;
+  let candleReq = 0;
+  let candleAt = 0;
+  let candleTry = 0;
+  let candleData = null; // { tf, list, approx, res }
+
+  const candleTf = () => study.tf(store.prefs.candleTf || '1d').id;
+
+  function openCandles(sym) {
+    if (!sym || !store.tracked().includes(sym)) return;
+    candleSym = sym;
+    candleData = null;
+    renderCandlesShell();
+    openDlg('dlg-candles');
+    loadCandles();
+  }
+
+  function renderCandlesShell() {
+    const sym = candleSym;
+    makeSnap();
+    const meta = store.coinMeta(sym);
+    const tf = candleTf();
+    const hasPos = isNum(avgOf(sym));
+    let h = '<div class="sheet-h">' + coinCell(sym, 'Velas japonesas · ' + meta.name) +
+      '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
+      '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
+    h += '<section><div class="sec-t tf-row"><div class="seg tf-seg" id="tf-tabs" role="group" aria-label="Duración de cada vela">' +
+      study.TFS.map((t) => '<button type="button" data-tf="' + t.id + '" aria-pressed="' + (t.id === tf) + '">' + t.label + '</button>').join('') +
+      '</div><span class="muted small" id="tf-sub"></span></div>' +
+      '<div class="fig cfig" id="cchart" tabindex="0" role="img" aria-label="Gráfico de velas japonesas de ' + esc(sym) + '. Usa las flechas para recorrer las velas"></div>' +
+      '<div class="legend-inline c-legend">' +
+      '<span><i class="lg-c" style="background:var(--up)"></i>Subió</span><span><i class="lg-c" style="background:var(--down)"></i>Bajó</span>' +
+      '<span><i style="width:16px;height:2px;background:var(--accent)"></i>Media 20</span><span><i style="width:16px;height:2px;background:var(--warn)"></i>Media 50</span>' +
+      '<span><i style="width:16px;border-top:2px dashed var(--up)"></i>Soporte</span><span><i style="width:16px;border-top:2px dashed var(--down)"></i>Resistencia</span>' +
+      (hasPos ? '<span><i style="width:16px;border-top:2px dashed var(--ink);opacity:.75"></i>Tu promedio</span>' : '') +
+      '<span><b class="up" style="font-size:11px">▲</b><b class="down" style="font-size:11px;margin-right:5px">▼</b>Patrón</span></div>' +
+      '<details class="how"><summary>¿Cómo leer una vela?</summary><div class="how-in">' + candleHowSVG() +
+      '<p>Cada vela resume el precio durante un tiempo (15 minutos, 1 hora, 1 día…). <b class="up">Verde</b>: cerró más arriba de lo que abrió (subió). <b class="down">Roja</b>: cerró más abajo (bajó). ' +
+      'El cuerpo va de la apertura al cierre; las líneas finas (mechas) marcan el precio más alto y el más bajo de ese tiempo. Toca o desliza el dedo sobre el gráfico para ver cada vela.</p></div></details></section>';
+    h += '<section id="c-study" aria-live="polite"><p class="muted small">Preparando el estudio…</p></section></div>';
+    $('#candles-in').innerHTML = h;
+  }
+
+  function candleHowSVG() {
+    const t = (x, y, s, anchor) => '<text x="' + x + '" y="' + y + '" font-size="11" fill="var(--ink-2)"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + ' dy="0.35em">' + s + '</text>';
+    const tick = (x1, x2, y) => '<line x1="' + x1 + '" x2="' + x2 + '" y1="' + y + '" y2="' + y + '" stroke="var(--line-2)" stroke-width="1"/>';
+    return '<svg class="how-svg" viewBox="0 0 250 132" width="250" height="132" role="img" aria-label="Vela verde: abre abajo y cierra arriba. Vela roja: abre arriba y cierra abajo.">' +
+      '<line x1="34" x2="34" y1="10" y2="122" stroke="var(--up)" stroke-width="2"/><rect x="24" y="32" width="20" height="62" rx="2" fill="var(--up)"/>' +
+      tick(46, 54, 10) + t(58, 10, 'Máximo') + tick(46, 54, 32) + t(58, 32, 'Cierre') + tick(46, 54, 94) + t(58, 94, 'Apertura') + tick(46, 54, 122) + t(58, 122, 'Mínimo') +
+      '<line x1="160" x2="160" y1="10" y2="122" stroke="var(--down)" stroke-width="2"/><rect x="150" y="32" width="20" height="62" rx="2" fill="var(--down)"/>' +
+      tick(172, 180, 10) + t(184, 10, 'Máximo') + tick(172, 180, 32) + t(184, 32, 'Apertura') + tick(172, 180, 94) + t(184, 94, 'Cierre') + tick(172, 180, 122) + t(184, 122, 'Mínimo') +
+      '</svg>';
+  }
+
+  /* Pone el precio en vivo en la vela en curso (si es de los últimos 2 minutos) */
+  function liveIntoLast(list) {
+    const q = market.quote(candleSym);
+    const last = list && list[list.length - 1];
+    if (!last || !q || !isNum(q.price) || q.price <= 0 || Date.now() - q.ts > 120000) return false;
+    if (!(isNum(last.end) && last.end > Date.now()) || last.c === q.price) return false;
+    last.c = q.price;
+    if (q.price > last.h) last.h = q.price;
+    if (q.price < last.l) last.l = q.price;
+    return true;
+  }
+
+  async function loadCandles(force) {
+    const sym = candleSym;
+    const el = $('#cchart');
+    if (!sym || !el) return;
+    const tf = candleTf();
+    const T = study.tf(tf);
+    const req = ++candleReq;
+    candleTry = Date.now();
+    $$('#tf-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tf === tf)));
+    $('#tf-sub').textContent = 'Cada vela = ' + T.name + ' · ' + T.period;
+    const quiet = candleData && candleData.tf === tf; // actualización de fondo: sin parpadeo
+    if (!quiet) el.classList.add('loading');
+    try {
+      const d = await market.candles(sym, tf, force);
+      if (req !== candleReq || !el.isConnected) return;
+      if (!d.list.length) {
+        if (candleCtl) { candleCtl.destroy(); candleCtl = null; }
+        candleData = null;
+        el.innerHTML = '<div class="fig-msg">' + (d.src === 'fixed' ? esc(sym) + ' es una moneda estable (≈ 1 USD): su precio casi no se mueve, así que no hay velas que estudiar.' : 'No hay datos de velas para esta moneda.') + '</div>';
+        $('#c-study').innerHTML = '';
+        return;
+      }
+      const list = d.list.map((c) => Object.assign({}, c));
+      liveIntoLast(list);
+      candleData = { tf, list, approx: d.approx, res: null };
+      restudy();
+      candleAt = Date.now();
+    } catch (e) {
+      if (req !== candleReq || !el.isConnected) return;
+      if (candleCtl) { candleCtl.destroy(); candleCtl = null; }
+      el.innerHTML = '<div class="fig-msg"><div>No se pudieron cargar las velas (' + esc(e.message) + ').<br><button type="button" class="btn sm" data-act="candleretry" style="margin-top:10px">Intentar de nuevo</button></div></div>';
+      if (!candleData) $('#c-study').innerHTML = '';
+    } finally {
+      if (req === candleReq) el.classList.remove('loading');
+    }
+  }
+
+  /* Calcula el estudio con las velas cargadas y redibuja gráfico y texto */
+  function restudy() {
+    if (!candleData || !candleSym) return;
+    candleData.res = study.analyze(candleData.list, { tf: candleData.tf, avg: avgOf(candleSym), now: Date.now() });
+    drawCandles();
+    renderStudy();
+  }
+
+  function drawCandles() {
+    const el = $('#cchart');
+    const r = candleData && candleData.res;
+    if (!el || !r) return;
+    if (candleCtl) { candleCtl.destroy(); candleCtl = null; }
+    if (!r.ok) { el.innerHTML = '<div class="fig-msg">' + esc(r.msg) + '</div>'; return; }
+    candleCtl = CC.candles.chart(el, {
+      view: r.view, ma20: r.ma20, ma50: r.ma50, levels: r.levels, patterns: r.patterns,
+      avg: avgOf(candleSym), privacy: store.prefs.privacy, tf: candleData.tf,
+    });
+  }
+
+  function renderStudy() {
+    const box = $('#c-study');
+    const r = candleData && candleData.res;
+    if (!box || !r) return;
+    if (!r.ok) { box.innerHTML = ''; return; }
+    const T = r.tf;
+    const dcls = (d) => (d > 0 ? 'up' : d < 0 ? 'down' : '');
+    const tile = (k, v, sub, cls) => '<div class="sum-tile"><span>' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b><small>' + sub + '</small></div>';
+    const s1 = r.levels.sup[0];
+    const r1 = r.levels.res[0];
+    let h = '<div class="sec-t">Estudio ' + esc(r.period.indexOf('el ') === 0 ? 'del ' + r.period.slice(3) : 'de ' + r.period) + '<span class="grow"></span><span class="muted small">Velas de ' + esc(T.name) + (candleData.approx ? ' · aprox. (CoinGecko)' : '') + '</span></div>';
+    h += '<p class="study-note">' + ICON.info + 'Lectura automática y educativa del gráfico. No es asesoría financiera ni una recomendación de compra o venta.</p>';
+    h += '<div class="study-sum">' +
+      tile('Tendencia', esc(r.trend.short), esc(r.trend.count), dcls(r.trend.dir)) +
+      tile('Volatilidad', esc(r.vol.label), '≈ ' + esc(fmt.pct(r.vol.pct, { sign: false })) + ' por vela') +
+      tile('Soporte', s1 ? esc(fmt.price(s1.price)) : '—', s1 ? esc(fmt.pct(s1.dist)) + ' del precio' : 'en mínimos', 'up') +
+      tile('Resistencia', r1 ? esc(fmt.price(r1.price)) : '—', r1 ? esc(fmt.pct(r1.dist)) + ' del precio' : 'en máximos', 'down') +
+      '</div>';
+    h += '<p class="study-lead">' + esc(r.lead) + '</p>';
+    if (r.avg) h += '<p class="study-avg pv">' + esc(r.avg.text) + '</p>';
+    h += '<div class="study-cards">';
+    // Tendencia
+    h += '<article class="scard"><h3>Tendencia <span class="tag ' + dcls(r.trend.dir) + '">' + esc(r.trend.label) + '</span></h3>' +
+      '<p class="what">Hacia dónde va el precio en el periodo. Se miran cuatro señales sencillas:</p>' +
+      '<ul class="sig">' + r.trend.signals.map((s) => '<li data-d="' + (s.d > 0 ? 'up' : s.d < 0 ? 'down' : 'flat') + '">' + esc(s.text) + '</li>').join('') + '</ul>' +
+      (r.rsi ? '<p><b>Fuerza del movimiento: ' + esc(r.rsi.label) + '</b> (RSI ' + r.rsi.v + ' de 100). ' + esc(r.rsi.text) + '</p><p class="what">El RSI compara las subidas con las bajadas de las últimas 14 velas: sobre 70 subió muy rápido; bajo 30 cayó muy rápido.</p>' : '') +
+      '</article>';
+    // Soportes y resistencias
+    const lvRow = (L, k) => '<div class="lvl-row ' + (L.kind === 's' ? 'sup' : 'res') + '"><span><b>' + (L.kind === 's' ? 'Soporte' : 'Resistencia') + (k ? ' 2' : '') + ': ' + esc(fmt.price(L.price)) + '</b> <span class="muted">(' + esc(fmt.pct(L.dist)) + ')</span></span><span class="muted">' + esc(L.why) + '</span></div>';
+    h += '<article class="scard"><h3>Soportes y resistencias</h3>' +
+      '<p class="what"><b>Soporte</b>: precio donde antes aparecieron compradores y el precio rebotó hacia arriba (un piso). <b>Resistencia</b>: precio donde antes aparecieron vendedores y se frenó (un techo). Si se rompen, suelen cambiar de papel.</p>' +
+      '<div class="lvl">' + r.levels.res.slice().reverse().map((L) => lvRow(L, r.levels.res.indexOf(L))).join('') +
+      '<div class="lvl-now">Precio actual ' + esc(fmt.price(r.price)) + '</div>' +
+      r.levels.sup.map((L, k) => lvRow(L, k)).join('') + '</div>' +
+      r.levels.text.map((t) => '<p>' + esc(t) + '</p>').join('') + '</article>';
+    // Volatilidad
+    h += '<article class="scard"><h3>Volatilidad <span class="tag">' + esc(r.vol.label) + '</span></h3>' +
+      '<p class="what">Cuánto sube y baja el precio. A más volatilidad, movimientos más bruscos en ambos sentidos.</p>' +
+      r.vol.text.map((t) => '<p>' + esc(t) + '</p>').join('') + '</article>';
+    // Medias móviles
+    h += '<article class="scard"><h3>Medias móviles</h3>' +
+      '<p class="what">Una media móvil es el precio promedio de las últimas velas (20, 50 o 200): suaviza los saltos y muestra la dirección de fondo. Si el precio está por encima de sus medias suele indicar fuerza; por debajo, debilidad.</p>' +
+      r.ma.text.map((t) => '<p>' + esc(t) + '</p>').join('') + '</article>';
+    // Patrones
+    h += '<article class="scard scard-wide"><h3>Patrones de velas</h3>' +
+      '<p class="what">Formas de una a tres velas que suelen anticipar un giro o confirmar la fuerza. Son pistas, no certezas: pesan más cerca de un soporte o una resistencia.</p>';
+    if (r.recent.length) {
+      h += '<div class="pats">' + r.recent.map((p) => '<div class="pat"><span class="pat-ic ' + dcls(p.bias) + '">' + (p.bias > 0 ? '▲' : p.bias < 0 ? '▼' : '●') + '</span><div><b>' + esc(p.name) + '</b> <span class="muted small">· vela ' + esc(p.when) + (p.latest ? ' (la última cerrada)' : '') + '</span><p>' + esc(p.text) + '</p></div></div>').join('') + '</div>';
+    } else {
+      h += '<p>Sin patrones claros en las últimas velas cerradas. Es normal: aparecen de vez en cuando.</p>';
+    }
+    const older = r.patterns.length - r.recent.length;
+    if (older > 0) h += '<p class="what">Más atrás en el periodo hay ' + older + ' patr' + (older === 1 ? 'ón marcado' : 'ones marcados') + ' en el gráfico (▲ alcista, ▼ bajista, ● indecisión). Tócalos para ver su nombre.</p>';
+    if (r.live) h += '<p class="what">La última vela todavía se está formando: los patrones se buscan solo en velas ya cerradas.</p>';
+    h += '</article></div>';
+    h += '<p class="muted small study-foot">Datos públicos de ' + (candleData.approx ? 'CoinGecko (velas aproximadas, sin volumen)' : 'Binance (pares USDT; 1 USDT ≈ 1 USD)') + '. Se actualiza cada minuto mientras esta vista está abierta. El estudio describe lo que pasó en el gráfico; no predice el futuro.</p>';
+    box.innerHTML = h;
+  }
+
+  /* Precio en vivo → la vela en curso se mueve sin volver a pedir datos */
+  function candleTick() {
+    if (!candleSym || !candleData || !candleCtl || !$('#dlg-candles').open) return;
+    const list = candleData.list;
+    const last = list[list.length - 1];
+    if (last && isNum(last.end) && Date.now() > last.end) {
+      if (Date.now() - candleTry > 5000) loadCandles(true); // empezó una vela nueva
+      return;
+    }
+    if (liveIntoLast(list)) candleCtl.update();
+  }
+
+  $('#dlg-candles').addEventListener('close', () => {
+    candleSym = null;
+    candleReq++;
+    candleData = null;
+    if (candleCtl) { candleCtl.destroy(); candleCtl = null; }
+    $('#candles-in').innerHTML = '';
   });
 
   /* ---------- Ajustes, respaldo, CSV ---------- */
@@ -2144,6 +2358,11 @@
     if (tab) { store.setPref('rangeTab', tab.dataset.tab); return; }
     const cr = t.closest('[data-crange]');
     if (cr) { store.prefs.chartRange = cr.dataset.crange; store.setPref('chartRange', cr.dataset.crange); loadChart(); return; }
+    const tfB = t.closest('#tf-tabs [data-tf]');
+    if (tfB) { if (tfB.dataset.tf !== candleTf()) { store.setPref('candleTf', tfB.dataset.tf); loadCandles(); } return; }
+    // Tocar el gráfico de precio del detalle abre las velas japonesas
+    const fig = t.closest('#chart.tap');
+    if (fig && detailSym && !t.closest('button')) { openCandles(detailSym); return; }
     const act = t.closest('[data-act]');
     if (act) {
       const sym = act.dataset.sym;
@@ -2152,6 +2371,8 @@
         case 'sell': openSell(sym); break;
         case 'edit': openEdit(sym); break;
         case 'open': openDetail(sym); break;
+        case 'candles': openCandles(sym); break;
+        case 'candleretry': loadCandles(true); break;
         case 'demo': askDemo(); break;
         case 'watchdlg': openWatch(); break;
         case 'histall': store.setPref('histAll', !store.prefs.histAll); break;
@@ -2275,6 +2496,10 @@
       const key = store.tracked().sort().join(',');
       if (key !== trackedKey) { trackedKey = key; market.retrack(); }
       renderAll();
+      if (candleSym && $('#dlg-candles').open) {
+        if (!store.tracked().includes(candleSym)) $('#dlg-candles').close();
+        else if (kind !== 'prefs' && kind !== 'patch') restudy(); // p. ej. cambió tu precio promedio
+      }
       if (detailSym && $('#dlg-detail').open) {
         if (!store.tracked().includes(detailSym)) $('#dlg-detail').close();
         else if (kind !== 'prefs') { renderDetail(); if (kind !== 'patch') loadChart(); }
@@ -2283,6 +2508,7 @@
     market.on('tick', () => {
       paintLive();
       checkLive();
+      candleTick();
       if (ordF.sym && $('#dlg-order').open) {
         const q = market.quote(ordF.sym);
         if (q && isNum(q.price) && q.price > 0 && q.price !== ordF.live && Date.now() - q.ts < 120000) { ordF.live = q.price; orderUpdate(); }
@@ -2302,6 +2528,8 @@
     CC.sync.start();
     renderSync();
     setInterval(() => { if (!document.hidden && !editing) scheduleRender(); }, 60000);
+    // Vista de velas abierta: velas y estudio nuevos cada minuto
+    setInterval(() => { if (candleSym && $('#dlg-candles').open && !document.hidden && Date.now() - candleTry > 60000) loadCandles(true); }, 10000);
     setInterval(() => { if (pendingRender && !editing) renderAll(); }, 1000);
     setTimeout(checkHistory, 4000);
     setInterval(checkHistory, 180000);

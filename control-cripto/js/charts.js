@@ -233,5 +233,5 @@
     };
   }
 
-  CC.charts = { sparkline, rangeBar, priceChart, esc };
+  CC.charts = { sparkline, rangeBar, priceChart, niceTicks, esc };
 })(window.CC = window.CC || {});

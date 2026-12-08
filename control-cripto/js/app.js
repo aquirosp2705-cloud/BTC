@@ -508,7 +508,8 @@
     if (store.state.demo) b.push('<div class="banner"><span>Estás viendo <b>datos de ejemplo</b> con precios reales. Cuando quieras, bórralos y registra tus propias compras.</span><button type="button" class="btn sm" data-act="cleardemo">Empezar con mis datos</button></div>');
     if (!isStandalone() && !store.prefs.installNagOff && !wasInstalled()) {
       const direct = !!installEvt;
-      b.push('<div class="banner"><span><b>Instala Control Cripto en este equipo:</b> queda un ícono en tu escritorio (o pantalla de inicio) y se abre en su propia ventana, como un programa.</span><span class="btn-grid"><button type="button" class="btn sm primary" data-act="install">' + (direct ? 'Instalar' : 'Cómo instalar') + '</button><button type="button" class="btn sm ghost" data-act="installnag">Ahora no</button></span></div>');
+      const edge = browserKind() === 'edge' ? ' En Edge, al terminar marca <b>«Crear acceso directo en el escritorio»</b> y pulsa Permitir.' : '';
+      b.push('<div class="banner"><span><b>Instala Control Cripto en este equipo:</b> queda un ícono en tu escritorio (o pantalla de inicio) y se abre en su propia ventana, como un programa.' + edge + '</span><span class="btn-grid"><button type="button" class="btn sm primary" data-act="install">' + (direct ? 'Instalar' : 'Cómo instalar') + '</button><button type="button" class="btn sm ghost" data-act="installnag">Ahora no</button></span></div>');
     }
     if (CC.sync && !CC.sync.connected && !store.state.demo && !store.prefs.syncNagOff && (Object.keys(store.state.positions).length || (store.state.orders || []).length)) {
       b.push('<div class="banner"><span>Tus datos están solo en este navegador. <b>Guárdalos en GitHub</b> para verlos también en tu iPhone y iPad (con tu clave única de Flujo).</span><span class="btn-grid"><button type="button" class="btn sm primary" data-act="syncsetup">Conectar</button><button type="button" class="btn sm ghost" data-act="syncnag">Ahora no</button></span></div>');
@@ -1241,7 +1242,13 @@
   function setInstalled(v) { try { if (v) localStorage.setItem(INSTALLED_KEY, '1'); else localStorage.removeItem(INSTALLED_KEY); } catch (e) { /* sin espacio */ } }
   function isStandalone() {
     const mm = (q) => !!(window.matchMedia && matchMedia(q).matches);
-    return mm('(display-mode: standalone)') || mm('(display-mode: window-controls-overlay)') || mm('(display-mode: minimal-ui)') || mm('(display-mode: fullscreen)') || navigator.standalone === true;
+    let app = mm('(display-mode: standalone)') || mm('(display-mode: window-controls-overlay)') || navigator.standalone === true;
+    try {
+      // Pantalla completa (F11) solo cuenta si esta misma ventana ya era la app instalada.
+      if (app) sessionStorage.setItem('cc:app', '1');
+      else if (mm('(display-mode: fullscreen)') && sessionStorage.getItem('cc:app') === '1') app = true;
+    } catch (e) { /* sin sessionStorage */ }
+    return app;
   }
   function browserKind() {
     const u = navigator.userAgent || '';
@@ -1257,7 +1264,7 @@
   const DRAG_TIP = '<p class="muted">Otra forma rápida (sin instalar): arrastra el ícono que está a la izquierda de la dirección (el candado o el de información del sitio) hasta el escritorio. Se crea un acceso directo que abre la página en el navegador.</p>';
   // En iPhone, iPad y Safari de Mac la app del ícono guarda sus datos aparte del navegador.
   function apartNote() {
-    return '<p class="install-warn"><b>Importante:</b> aquí la app del ícono guarda sus datos aparte de ' + (browserKind() === 'safari-mac' ? 'Safari' : 'el navegador') + '. ' +
+    return '<p class="install-warn"><b>Importante:</b> aquí la app del ícono guarda sus datos aparte ' + (browserKind() === 'safari-mac' ? 'de Safari' : 'del navegador') + ' y se abre vacía. ' +
       (CC.sync && CC.sync.connected
         ? 'Como ya guardas en GitHub, al abrir el ícono ve a <b>Ajustes → Guardar en GitHub</b>, escribe tu clave única de Flujo y aparecen tus datos.'
         : 'Primero conecta <b>Guardar en GitHub</b> (más abajo) aquí; después, al abrir el ícono, ve a <b>Ajustes → Guardar en GitHub</b>, escribe tu clave única de Flujo y aparecen tus datos.') + '</p>';
@@ -1269,7 +1276,7 @@
         'Pulsa <b>Instalar app</b> (arriba a la derecha) o, en Edge, menú <b>…</b> → <b>Aplicaciones</b> → <b>Instalar este sitio como aplicación</b>.',
         'En la ventana de Edge pulsa <b>Instalar</b>.',
         'Enseguida aparece otra ventana: <b>marca «Crear acceso directo en el escritorio»</b> (y «Anclar a la barra de tareas») y pulsa <b>Permitir</b>.',
-      ]) + '<p class="muted">¿Ya la instalaste y no está en el escritorio? Escribe <b>edge://apps</b> en la barra de direcciones, en Control Cripto pulsa <b>…</b> → <b>Crear acceso directo en el escritorio</b> (ahí también está «Anclar a la barra de tareas»).</p>' + DRAG_TIP;
+      ]) + '<p class="muted">¿Ya la instalaste y no está en el escritorio? Escribe <b>edge://apps</b> en la barra de direcciones, en Control Cripto pulsa <b>…</b> o <b>Detalles</b> → <b>Crear acceso directo en el escritorio</b> (ahí también está «Anclar a la barra de tareas»).</p>' + DRAG_TIP;
       case 'chrome': return '<p><b>En Chrome:</b></p>' + ol([
         'Pulsa <b>Instalar app</b> (arriba a la derecha), o el ícono de <b>instalar</b> al final de la barra de direcciones (una pantalla con una flecha), o menú <b>⋮</b> → <b>Transmitir, guardar y compartir</b> → <b>Instalar Control Cripto…</b>',
         'En la ventana de Chrome pulsa <b>Instalar</b>.',
@@ -1278,9 +1285,9 @@
         : '<p class="muted">Queda en tus aplicaciones. Para dejarla en el Dock: con la app abierta, clic derecho en su ícono del Dock → <b>Opciones</b> → <b>Mantener en el Dock</b>.</p>') + DRAG_TIP;
       case 'chrome-android': return '<p><b>En Chrome:</b> menú <b>⋮</b> → <b>Agregar a la pantalla principal</b> (o <b>Instalar app</b>) → <b>Instalar</b>.</p>';
       case 'safari-mac': return '<p><b>En Safari</b> (macOS Sonoma o más nuevo): menú <b>Archivo</b> → <b>Agregar al Dock…</b> → <b>Agregar</b>. Queda en el Dock y en la carpeta Aplicaciones.</p>' + apartNote() + '<p class="muted">Si la instalas desde Chrome o Edge, la app usa los mismos datos de ese navegador.</p>';
-      case 'ios': return '<p><b>En Safari:</b> botón <b>Compartir</b> (cuadro con flecha; en iOS 26 toca primero <b>···</b> junto a la dirección) → desliza hacia abajo → <b>Agregar a pantalla de inicio</b> → <b>Agregar</b>. En Chrome del iPhone/iPad: <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>.</p>' + apartNote();
+      case 'ios': return '<p><b>En Safari:</b> botón <b>Compartir</b> (cuadro con flecha; si no lo ves, toca primero <b>···</b> junto a la dirección y luego <b>Compartir</b>) → desliza hacia abajo → <b>Agregar a pantalla de inicio</b> → <b>Agregar</b>. En Chrome del iPhone/iPad: <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>.</p>' + apartNote();
       case 'firefox': return '<p><b>En Firefox:</b> ' + (isWin()
-        ? 'si a la derecha de la barra de direcciones ves un ícono para <b>agregar a la barra de tareas</b> (Firefox 143 o más nuevo), púlsalo. Si no aparece, abre esta misma dirección en <b>Edge</b> (viene con Windows) y pulsa <b>Instalar app</b>.'
+        ? 'pulsa el ícono de <b>alfiler</b> («Agregar pestaña a la barra de tareas») a la derecha de la barra de direcciones (Firefox 143 o más nuevo): queda el ícono en la barra de tareas y se abre en su propia ventana. Si no aparece (versión vieja o Firefox de Microsoft Store), abre esta misma dirección en <b>Edge</b> (viene con Windows) y pulsa <b>Instalar app</b>.'
         : 'no instala aplicaciones. Abre esta misma dirección en <b>Chrome</b>, <b>Edge</b> o <b>Safari</b> e instálala desde allí.') + '</p>' + DRAG_TIP;
       case 'otro-movil': return '<p>Busca en el menú de tu navegador <b>Agregar a la pantalla de inicio</b> o <b>Instalar</b>.</p>';
       default: return '<p>Busca en el menú de tu navegador la opción <b>Instalar</b>. Edge y Chrome la tienen.</p>' + DRAG_TIP;
@@ -1329,7 +1336,9 @@
       : 'Listo: Control Cripto quedó instalada. Ábrela desde su ícono (menú Inicio, escritorio, barra de tareas o Dock).', { ms: 15000 });
   });
   if (window.matchMedia) {
-    try { matchMedia('(display-mode: standalone)').addEventListener('change', () => renderInstall()); } catch (e) { /* navegadores viejos */ }
+    ['standalone', 'fullscreen'].forEach((m) => {
+      try { matchMedia('(display-mode: ' + m + ')').addEventListener('change', () => renderInstall()); } catch (e) { /* navegadores viejos */ }
+    });
   }
 
   /* ---------------- Sincronización con GitHub ---------------- */

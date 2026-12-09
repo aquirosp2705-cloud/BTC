@@ -16,16 +16,48 @@
   const HOUR = 3600000;
   const DAY = 24 * HOUR;
 
-  /* Temporalidades: cuánto dura cada vela y cuántas velas se muestran (y se estudian). */
+  /* Temporalidades: cuánto dura cada vela y el periodo a estudiar que se propone de entrada (def). */
   const TFS = [
-    { id: '15m', label: '15 min', ms: 15 * 60000, show: 64, name: '15 minutos', each: 'de 15 minutos', period: 'las últimas 16 horas' },
-    { id: '1h', label: '1 h', ms: HOUR, show: 72, name: '1 hora', each: 'de 1 hora', period: 'los últimos 3 días' },
-    { id: '4h', label: '4 h', ms: 4 * HOUR, show: 60, name: '4 horas', each: 'de 4 horas', period: 'los últimos 10 días' },
-    { id: '1d', label: '1 día', ms: DAY, show: 60, name: '1 día', each: 'diaria', period: 'los últimos 2 meses' },
-    { id: '1w', label: '1 sem', ms: 7 * DAY, show: 52, name: '1 semana', each: 'semanal', period: 'el último año' },
+    { id: '15m', label: '15 min', ms: 15 * 60000, def: '1d', name: '15 minutos', each: 'de 15 minutos' },
+    { id: '1h', label: '1 h', ms: HOUR, def: '3d', name: '1 hora', each: 'de 1 hora' },
+    { id: '4h', label: '4 h', ms: 4 * HOUR, def: '2w', name: '4 horas', each: 'de 4 horas' },
+    { id: '1d', label: '1 día', ms: DAY, def: '3m', name: '1 día', each: 'diaria' },
+    { id: '1w', label: '1 sem', ms: 7 * DAY, def: '1y', name: '1 semana', each: 'semanal' },
   ];
   const tf = (id) => TFS.find((t) => t.id === id) || TFS[3];
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+  /* Periodos a estudiar (los elige la usuaria). Para cada duración de vela se ofrecen los que dan
+     entre MIN_N y MAX_N velas: menos no alcanza para un estudio; más no se lee en el celular. */
+  const PERIODS = [
+    { id: '6h', ms: 6 * HOUR, label: '6 horas', text: 'las últimas 6 horas' },
+    { id: '12h', ms: 12 * HOUR, label: '12 horas', text: 'las últimas 12 horas' },
+    { id: '1d', ms: DAY, label: '1 día', text: 'las últimas 24 horas' },
+    { id: '3d', ms: 3 * DAY, label: '3 días', text: 'los últimos 3 días' },
+    { id: '1w', ms: 7 * DAY, label: '1 semana', text: 'la última semana' },
+    { id: '2w', ms: 14 * DAY, label: '2 semanas', text: 'las últimas 2 semanas' },
+    { id: '1m', ms: 30 * DAY, label: '1 mes', text: 'el último mes' },
+    { id: '3m', ms: 91 * DAY, label: '3 meses', text: 'los últimos 3 meses' },
+    { id: '6m', ms: 182 * DAY, label: '6 meses', text: 'los últimos 6 meses' },
+    { id: '1y', ms: 365 * DAY, label: '1 año', text: 'el último año' },
+    { id: '2y', ms: 730 * DAY, label: '2 años', text: 'los últimos 2 años' },
+    { id: '3y', ms: 1095 * DAY, label: '3 años', text: 'los últimos 3 años' },
+    { id: '5y', ms: 1826 * DAY, label: '5 años', text: 'los últimos 5 años' },
+  ];
+  const MIN_N = 12;
+  const MAX_N = 800;
+  const candlesIn = (tfId, ms) => Math.round(ms / tf(tfId).ms);
+  function periodsFor(tfId) {
+    return PERIODS.filter((P) => { const n = candlesIn(tfId, P.ms); return n >= MIN_N && n <= MAX_N; });
+  }
+  /* El periodo elegido; si con esa duración de vela no se puede (muy pocas o demasiadas velas),
+     el más parecido que sí se pueda. Sin elección: el que se propone para esa vela. */
+  function periodOf(tfId, pid) {
+    const list = periodsFor(tfId);
+    const want = PERIODS.find((P) => P.id === pid) || PERIODS.find((P) => P.id === tf(tfId).def);
+    const gap = (P) => Math.abs(Math.log(P.ms / want.ms));
+    return list.find((P) => P.id === want.id) || list.reduce((b, P) => (gap(P) < gap(b) ? P : b), list[0]);
+  }
 
   /* ---------------- Indicadores ---------------- */
   function sma(vals, n) {
@@ -132,8 +164,10 @@
   const dtf = (k, o) => DTF[k] || (DTF[k] = new Intl.DateTimeFormat('es', o));
   function when(t, id) {
     if (!isNum(t)) return '';
-    if (id === '1w') return 'semana del ' + dtf('dm', { day: 'numeric', month: 'short' }).format(t);
-    if (id === '1d') return dtf('dm', { day: 'numeric', month: 'short' }).format(t);
+    const old = Date.now() - t > 300 * DAY; // de hace casi un año o más: con el año
+    const dm = old ? dtf('dmy', { day: 'numeric', month: 'short', year: 'numeric' }) : dtf('dm', { day: 'numeric', month: 'short' });
+    if (id === '1w') return 'semana del ' + dm.format(t);
+    if (id === '1d') return dm.format(t);
     return dtf('dmhm', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(t);
   }
 
@@ -271,14 +305,31 @@
     const cs = (list || []).filter((c) => c && isNum(c.t) && isNum(c.o) && isNum(c.h) && isNum(c.l) && isNum(c.c) && c.l > 0 && c.h >= c.l);
     const N = cs.length;
     if (N < 2) return { ok: false, tf: T, msg: 'Aún no hay velas suficientes para esta moneda.' };
-    const n = Math.min(T.show, N);
-    const v0 = N - n;
+    // Periodo a estudiar: uno de la lista (per) o desde una fecha (from)
+    const P = periodOf(T.id, opts.per);
+    let want;
+    let v0;
+    let capped = false;
+    if (isNum(opts.from)) {
+      v0 = cs.findIndex((c) => (isNum(c.end) ? c.end : c.t + T.ms - 1) >= opts.from);
+      if (v0 < 0) v0 = N - 1;
+      want = isNum(cs[0].t) && opts.from < cs[0].t ? Infinity : N - v0;
+      if (N - v0 > MAX_N) { v0 = N - MAX_N; capped = true; want = MAX_N; }
+    } else {
+      want = isNum(opts.n) && opts.n > 0 ? Math.round(opts.n) : P ? candlesIn(T.id, P.ms) : 60;
+      v0 = Math.max(0, N - want);
+    }
+    v0 = Math.min(v0, N - 2);
+    const n = N - v0;
+    const isShort = n < want; // hay menos historia que la pedida
     const last = N - 1;
     const view = cs.slice(v0);
     const live = isNum(cs[last].end) && cs[last].end > now;
     const lastClosed = live ? last - 1 : last;
     const price = cs[last].c;
-    const period = n >= T.show ? T.period : 'las últimas ' + n + ' velas';
+    const since = 'desde el ' + dtf('dmy', { day: 'numeric', month: 'short', year: 'numeric' }).format(view[0].t);
+    const period = (isNum(opts.from) || isShort || capped) ? since : (opts.text || (P ? P.text : 'las últimas ' + n + ' velas'));
+    const inP = /^desde/.test(period) ? period : 'en ' + period; // «en el último mes» / «desde el 3 mar 2025»
     const closes = cs.map((c) => c.c);
     const M20 = sma(closes, 20);
     const M50 = sma(closes, 50);
@@ -314,7 +365,7 @@
       atr: atrNow, pct: atrPct, ratio, label: volLabel || 'Sin comparar', rangePct,
       text: [
         'Cada vela ' + T.each + ' se mueve en promedio ' + fmt.pct(atrPct, { sign: false }) + ' (≈ ' + fmt.price(atrNow) + ').',
-        cap(period) + ' osciló entre ' + fmt.price(lo) + ' y ' + fmt.price(hi) + ': un rango de ' + fmt.pct(rangePct, { sign: false }) + '.',
+        cap(inP) + ' osciló entre ' + fmt.price(lo) + ' y ' + fmt.price(hi) + ': un rango de ' + fmt.pct(rangePct, { sign: false }) + '.',
       ],
     };
     if (volLabel === 'Alta') vol.text.push('Está más agitada de lo normal para esta moneda (unas ' + ratio.toFixed(1).replace('.', fmt.getStyle() === 'es' ? ',' : '.') + ' veces su movimiento habitual): los saltos pueden ser bruscos en ambos sentidos.');
@@ -330,9 +381,9 @@
     const pctTxt = fmt.pct(chg);
     const absTxt = fmt.pct(Math.abs(chg), { sign: false });
     let s1 = 0;
-    if (chg > thr) { s1 = 1; signals.push({ d: 1, text: cap(period) + ' subió ' + absTxt + '.' }); }
-    else if (chg < -thr) { s1 = -1; signals.push({ d: -1, text: cap(period) + ' bajó ' + absTxt + '.' }); }
-    else signals.push({ d: 0, text: cap(period) + ' casi no cambió (' + pctTxt + ') frente a lo que suele moverse.' });
+    if (chg > thr) { s1 = 1; signals.push({ d: 1, text: cap(inP) + ' subió ' + absTxt + '.' }); }
+    else if (chg < -thr) { s1 = -1; signals.push({ d: -1, text: cap(inP) + ' bajó ' + absTxt + '.' }); }
+    else signals.push({ d: 0, text: cap(inP) + ' casi no cambió (' + pctTxt + ') frente a lo que suele moverse.' });
     const m20 = M20[last];
     const m50 = M50[last];
     const m200 = M200[last];
@@ -390,7 +441,7 @@
 
     // Soportes y resistencias
     const tol = Math.max(0.5 * atrNow, price * 0.002);
-    const kp = n >= 48 ? 3 : 2;
+    const kp = n >= 200 ? 5 : n >= 48 ? 3 : 2; // en periodos largos solo cuentan los giros más marcados
     const levels = clusterLevels(swingPoints(cs, v0, last, kp), tol).map((L) => Object.assign(L, { dist: L.price / price - 1, last: L.last - v0 }));
     const sup = pickLevels(levels.filter((L) => L.price < price).sort((a, b) => b.price - a.price), tol).map((L) => Object.assign({}, L, { kind: 's' }));
     const res = pickLevels(levels.filter((L) => L.price >= price).sort((a, b) => a.price - b.price), tol).map((L) => Object.assign({}, L, { kind: 'r' }));
@@ -450,13 +501,13 @@
       if (turn && p.bias > 0 && levels.some((L) => L.touches >= 2 && Math.abs(Math.min(c.l, pr.l) - L.price) <= tol)) extra = ' Se formó sobre una zona de soporte, lo que le da más peso.';
       else if (turn && p.bias < 0 && levels.some((L) => L.touches >= 2 && Math.abs(Math.max(c.h, pr.h) - L.price) <= tol)) extra = ' Se formó en una zona de resistencia, lo que le da más peso.';
       const tx = p.key === 'doji' ? p.text.replace(/\.$/, '') + (p.ctx === 'up' ? ' después de una subida: el impulso podría estar perdiendo fuerza.' : ' después de una caída: la presión vendedora podría estar perdiendo fuerza.') : p.text;
-      return Object.assign({}, p, { i: p.i - v0, when: when(c.t, T.id), latest: p.i === lastClosed, text: tx + extra });
+      return Object.assign({}, p, { i: p.i - v0, when: when(c.t, T.id), latest: p.i === lastClosed, recent: p.i >= lastClosed - 5, text: tx + extra });
     });
-    const recent = pats.filter((p) => p.i + v0 >= lastClosed - 5).sort((a, b) => b.i - a.i).slice(0, 3);
+    const recent = pats.filter((p) => p.recent).sort((a, b) => b.i - a.i).slice(0, 3);
 
     // Frase de resumen
-    let lead = cap(label.toLowerCase()) + ' en ' + period + ': el precio ' + (chg >= 0 ? 'subió ' : 'bajó ') + absTxt + '.';
-    if (/^lateral/i.test(label)) lead = 'Sin una dirección clara en ' + period + ' (' + pctTxt + ').';
+    let lead = cap(label.toLowerCase()) + ' ' + inP + ': el precio ' + (chg >= 0 ? 'subió ' : 'bajó ') + absTxt + '.';
+    if (/^lateral/i.test(label)) lead = 'Sin una dirección clara ' + inP + ' (' + pctTxt + ').';
     if (volLabel === 'Alta') lead += ' Se está moviendo más de lo normal.';
     else if (volLabel === 'Baja') lead += ' Se está moviendo menos de lo normal.';
     else if (volLabel === 'Normal') lead += ' Se mueve dentro de lo normal.';
@@ -474,7 +525,7 @@
     }
 
     return {
-      ok: true, tf: T, n, period, live, price, first, chg, hi, lo, hiI, loI,
+      ok: true, tf: T, per: P, n, want, short: isShort, capped, from: view[0].t, period, live, price, first, chg, hi, lo, hiI, loI,
       view,
       ma20: M20.slice(v0),
       ma50: M50.slice(v0),
@@ -486,5 +537,5 @@
     };
   }
 
-  return { TFS, tf, sma, rsi, atr, fromPoints, patterns, swingPoints, clusterLevels, analyze, when, PAT };
+  return { TFS, tf, PERIODS, periodsFor, periodOf, MIN_N, MAX_N, sma, rsi, atr, fromPoints, patterns, swingPoints, clusterLevels, analyze, when, PAT };
 });

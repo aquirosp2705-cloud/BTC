@@ -125,3 +125,54 @@ test('tu precio promedio se describe sin recomendar', () => {
   assert.match(r.avg.text, /por encima del precio actual/);
   assert.ok(!/\b(compra|compre|vende|venda)\b/i.test(r.lead + r.avg.text));
 });
+
+test('periodos a estudiar según la duración de la vela', () => {
+  const ids = (tf) => study.periodsFor(tf).map((P) => P.id);
+  assert.deepEqual(ids('1d'), ['2w', '1m', '3m', '6m', '1y', '2y']);
+  assert.ok(ids('15m').includes('6h') && !ids('15m').includes('2w'));
+  assert.equal(study.periodOf('1d').id, '3m'); // sin elección: el que se propone
+  assert.equal(study.periodOf('1h', '1w').id, '1w');
+  assert.equal(study.periodOf('4h', '2y').id, '3m'); // no cabe: el más parecido que sí
+  assert.equal(study.periodOf('1w', '6h').id, '3m');
+});
+
+test('se estudia el periodo elegido', () => {
+  seed = 5;
+  const closes = Array.from({ length: 400 }, (_, i) => 100 + i * 0.05 + rnd());
+  const cs = mk(closes);
+  const r = study.analyze(cs, { tf: '1h', per: '1w', now: after(cs) });
+  assert.equal(r.n, 168);
+  assert.equal(r.view.length, 168);
+  assert.equal(r.period, 'la última semana');
+  assert.match(r.lead, /en la última semana/);
+  assert.equal(r.short, false);
+});
+
+test('estudio desde una fecha', () => {
+  seed = 9;
+  const closes = Array.from({ length: 1000 }, (_, i) => 100 + Math.sin(i / 30) * 5 + rnd());
+  const cs = mk(closes);
+  const r = study.analyze(cs, { tf: '1h', from: cs[900].t, now: after(cs) });
+  assert.equal(r.n, 100);
+  assert.equal(r.view[0].t, cs[900].t);
+  assert.match(r.period, /^desde el /);
+  assert.match(r.lead, /desde el /);
+  assert.ok(!/en desde/.test(r.lead + r.trend.signals.map((s) => s.text).join(' ')));
+  const old = study.analyze(cs, { tf: '1h', from: cs[0].t - 50 * HOUR, now: after(cs) });
+  assert.equal(old.capped, true); // 1000 velas: se toman las últimas 800
+  assert.equal(old.n, study.MAX_N);
+  const few = study.analyze(cs.slice(0, 60), { tf: '1h', from: cs[0].t - 50 * HOUR, now: after(cs.slice(0, 60)) });
+  assert.equal(few.short, true); // no hay datos tan antiguos
+  assert.equal(few.n, 60);
+});
+
+test('periodo largo: soportes y resistencias con giros marcados', () => {
+  seed = 3;
+  const closes = Array.from({ length: 700 }, (_, i) => 100 + Math.sin(i / 40) * 10 + rnd() * 0.8);
+  const cs = mk(closes, 24 * HOUR, 0.004);
+  const r = study.analyze(cs, { tf: '1d', per: '2y', now: after(cs) });
+  assert.equal(r.n, 700); // pidió 730: hay 700
+  assert.equal(r.short, true);
+  assert.ok(r.levels.sup.length >= 1 && r.levels.res.length >= 1);
+  assert.ok(r.levels.sup.every((L) => L.price < r.price) && r.levels.res.every((L) => L.price >= r.price));
+});

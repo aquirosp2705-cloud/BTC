@@ -1187,9 +1187,23 @@
   let candleReq = 0;
   let candleAt = 0;
   let candleTry = 0;
-  let candleData = null; // { tf, list, approx, res }
+  let candleData = null; // { tf, list, approx, res, need }
+  let candleDrawn = 0;
 
   const candleTf = () => study.tf(store.prefs.candleTf || '1d').id;
+  /* Fecha del calendario (AAAA-MM-DD) ↔ medianoche local en ms */
+  const ymd = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const fromYmd = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN; };
+  /* Periodo a estudiar elegido (uno de la lista o «desde una fecha»), ya ajustado a la duración de la vela */
+  function candlePeriod(tf) {
+    const T = study.tf(tf);
+    const from = fromYmd(store.prefs.candleFrom);
+    if (store.prefs.candlePer === 'custom' && isNum(from) && from < Date.now()) {
+      return { custom: true, from, need: Math.min(study.MAX_N, Math.ceil((Date.now() - from) / T.ms) + 1) };
+    }
+    const P = study.periodOf(tf, store.prefs.candlePer);
+    return { custom: false, P, need: Math.round(P.ms / T.ms) };
+  }
 
   function openCandles(sym) {
     if (!sym || !store.tracked().includes(sym)) return;
@@ -1209,10 +1223,15 @@
     let h = '<div class="sheet-h">' + coinCell(sym, 'Velas japonesas · ' + meta.name) +
       '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
       '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
-    h += '<section><div class="sec-t tf-row"><div class="seg tf-seg" id="tf-tabs" role="group" aria-label="Duración de cada vela">' +
+    h += '<section><div class="c-ctrl">' +
+      '<div class="c-ctrl-g"><span class="c-lab" id="tf-lab">Cada vela dura</span><div class="seg tf-seg" id="tf-tabs" role="group" aria-labelledby="tf-lab">' +
       study.TFS.map((t) => '<button type="button" data-tf="' + t.id + '" aria-pressed="' + (t.id === tf) + '">' + t.label + '</button>').join('') +
-      '</div><span class="muted small" id="tf-sub"></span></div>' +
+      '</div></div>' +
+      '<div class="c-ctrl-g"><label class="c-lab" for="per-sel">Periodo a estudiar</label><div class="per-row">' +
+      '<select id="per-sel"></select><input type="date" id="per-from" aria-label="Estudiar desde esta fecha" hidden></div></div>' +
+      '</div><p class="muted small c-sub" id="tf-sub"></p>' +
       '<div class="fig cfig" id="cchart" tabindex="0" role="img" aria-label="Gráfico de velas japonesas de ' + esc(sym) + '. Usa las flechas para recorrer las velas"></div>' +
+      '<div class="c-levels" id="c-levels" aria-live="polite"></div>' +
       '<div class="legend-inline c-legend">' +
       '<span><i class="lg-c" style="background:var(--up)"></i>Subió</span><span><i class="lg-c" style="background:var(--down)"></i>Bajó</span>' +
       '<span><i style="width:16px;height:2px;background:var(--accent)"></i>Media 20</span><span><i style="width:16px;height:2px;background:var(--warn)"></i>Media 50</span>' +
@@ -1254,15 +1273,15 @@
     const el = $('#cchart');
     if (!sym || !el) return;
     const tf = candleTf();
-    const T = study.tf(tf);
     const req = ++candleReq;
     candleTry = Date.now();
     $$('#tf-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tf === tf)));
-    $('#tf-sub').textContent = 'Cada vela = ' + T.name + ' · ' + T.period;
-    const quiet = candleData && candleData.tf === tf; // actualización de fondo: sin parpadeo
+    const per = candlePeriod(tf);
+    syncPeriodCtl(tf, per);
+    const quiet = candleData && candleData.tf === tf && candleData.need === per.need; // actualización de fondo: sin parpadeo
     if (!quiet) el.classList.add('loading');
     try {
-      const d = await market.candles(sym, tf, force);
+      const d = await market.candles(sym, tf, force, per.need);
       if (req !== candleReq || !el.isConnected) return;
       if (!d.list.length) {
         if (candleCtl) { candleCtl.destroy(); candleCtl = null; }
@@ -1273,7 +1292,7 @@
       }
       const list = d.list.map((c) => Object.assign({}, c));
       liveIntoLast(list);
-      candleData = { tf, list, approx: d.approx, res: null };
+      candleData = { tf, list, approx: d.approx, res: null, need: per.need };
       restudy();
       candleAt = Date.now();
     } catch (e) {
@@ -1286,12 +1305,67 @@
     }
   }
 
+  /* Opciones del periodo a estudiar para esta duración de vela */
+  function syncPeriodCtl(tf, per) {
+    const sel = $('#per-sel');
+    const inp = $('#per-from');
+    if (!sel || !inp) return;
+    const opts = study.periodsFor(tf).map((P) => '<option value="' + P.id + '">' + esc(P.label) + '</option>').join('') +
+      '<option value="custom">Desde una fecha…</option>';
+    if (sel.dataset.tf !== tf) { sel.innerHTML = opts; sel.dataset.tf = tf; }
+    sel.value = per.custom ? 'custom' : per.P.id;
+    inp.hidden = !per.custom;
+    inp.max = ymd(Date.now());
+    if (per.custom && inp.value !== store.prefs.candleFrom) inp.value = store.prefs.candleFrom;
+  }
+
+  /* Línea de ayuda bajo los controles: cuántas velas se estudian y avisos */
+  function periodSub() {
+    const sub = $('#tf-sub');
+    const r = candleData && candleData.res;
+    if (!sub) return;
+    if (!r || !r.ok) { sub.textContent = ''; return; }
+    let t = r.n + ' velas de ' + r.tf.name + ' · ' + r.period;
+    if (r.capped) t += '. Son demasiadas velas para un estudio: se toman las últimas ' + study.MAX_N + '. Para estudiar desde esa fecha, elige velas más largas.';
+    else if (r.short) t += '. No hay datos más antiguos de esta moneda' + (candleData.approx ? ' en CoinGecko' : '') + '.';
+    else if (r.n > 250) t += '. Con tantas velas se ven finas: ' + (r.tf.id === '1w' ? 'con un periodo más corto' : 'con velas más largas') + ' se ven mejor.';
+    sub.textContent = t;
+  }
+
   /* Calcula el estudio con las velas cargadas y redibuja gráfico y texto */
   function restudy() {
     if (!candleData || !candleSym) return;
-    candleData.res = study.analyze(candleData.list, { tf: candleData.tf, avg: avgOf(candleSym), now: Date.now() });
+    const per = candlePeriod(candleData.tf);
+    candleData.res = study.analyze(candleData.list, {
+      tf: candleData.tf, avg: avgOf(candleSym), now: Date.now(),
+      per: per.custom ? null : per.P.id, from: per.custom ? per.from : null,
+    });
     drawCandles();
+    periodSub();
+    renderLevels();
     renderStudy();
+  }
+
+  /* Soporte y resistencia, bien visibles justo debajo del gráfico */
+  function renderLevels() {
+    const box = $('#c-levels');
+    const r = candleData && candleData.res;
+    if (!box) return;
+    if (!r || !r.ok) { box.innerHTML = ''; return; }
+    const card = (list, sup) => {
+      const L = list[0];
+      const k = sup ? 'Soporte' : 'Resistencia';
+      if (!L) {
+        return '<div class="clv ' + (sup ? 'sup' : 'res') + '"><span class="clv-k">' + k + '</span><b>—</b><small>' +
+          (sup ? 'El precio está en el punto más bajo del periodo: no hay un piso a la vista.' : 'El precio está en el punto más alto del periodo: no hay un techo a la vista.') + '</small></div>';
+      }
+      const L2 = list[1];
+      return '<div class="clv ' + (sup ? 'sup' : 'res') + '"><span class="clv-k">' + k + '</span>' +
+        '<b>' + esc(fmt.price(L.price)) + '</b>' +
+        '<small><span class="clv-d">' + esc(fmt.pct(Math.abs(L.dist), { sign: false })) + (sup ? ' por debajo' : ' por encima') + ' del precio</span> · ' + esc(L.why) + '</small>' +
+        (L2 ? '<small class="clv-2">' + k + ' 2: <b>' + esc(fmt.price(L2.price)) + '</b> (' + esc(fmt.pct(L2.dist)) + ')</small>' : '') + '</div>';
+    };
+    box.innerHTML = card(r.levels.sup, true) + card(r.levels.res, false);
   }
 
   function drawCandles() {
@@ -1314,15 +1388,15 @@
     const T = r.tf;
     const dcls = (d) => (d > 0 ? 'up' : d < 0 ? 'down' : '');
     const tile = (k, v, sub, cls) => '<div class="sum-tile"><span>' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b><small>' + sub + '</small></div>';
-    const s1 = r.levels.sup[0];
-    const r1 = r.levels.res[0];
-    let h = '<div class="sec-t">Estudio ' + esc(r.period.indexOf('el ') === 0 ? 'del ' + r.period.slice(3) : 'de ' + r.period) + '<span class="grow"></span><span class="muted small">Velas de ' + esc(T.name) + (candleData.approx ? ' · aprox. (CoinGecko)' : '') + '</span></div>';
+    const per = r.period;
+    const title = per.indexOf('desde') === 0 ? per : per.indexOf('el ') === 0 ? 'del ' + per.slice(3) : 'de ' + per;
+    let h = '<div class="sec-t">Estudio ' + esc(title) + '<span class="grow"></span><span class="muted small">Velas de ' + esc(T.name) + (candleData.approx ? ' · aprox. (CoinGecko)' : '') + '</span></div>';
     h += '<p class="study-note">' + ICON.info + 'Lectura automática y educativa del gráfico. No es asesoría financiera ni una recomendación de compra o venta.</p>';
     h += '<div class="study-sum">' +
       tile('Tendencia', esc(r.trend.short), esc(r.trend.count), dcls(r.trend.dir)) +
+      tile('Cambio del periodo', esc(fmt.pct(r.chg)), 'de ' + esc(fmt.price(r.first)) + ' a ' + esc(fmt.price(r.price)), fmt.dir(r.chg, 0.0005).replace('flat', '')) +
       tile('Volatilidad', esc(r.vol.label), '≈ ' + esc(fmt.pct(r.vol.pct, { sign: false })) + ' por vela') +
-      tile('Soporte', s1 ? esc(fmt.price(s1.price)) : '—', s1 ? esc(fmt.pct(s1.dist)) + ' del precio' : 'en mínimos', 'up') +
-      tile('Resistencia', r1 ? esc(fmt.price(r1.price)) : '—', r1 ? esc(fmt.pct(r1.dist)) + ' del precio' : 'en máximos', 'down') +
+      (r.rsi ? tile('Fuerza (RSI)', String(r.rsi.v), esc(r.rsi.label), r.rsi.v >= 58 ? 'up' : r.rsi.v <= 42 ? 'down' : '') : tile('Fuerza (RSI)', '—', 'faltan velas')) +
       '</div>';
     h += '<p class="study-lead">' + esc(r.lead) + '</p>';
     if (r.avg) h += '<p class="study-avg pv">' + esc(r.avg.text) + '</p>';
@@ -1358,7 +1432,12 @@
       h += '<p>Sin patrones claros en las últimas velas cerradas. Es normal: aparecen de vez en cuando.</p>';
     }
     const older = r.patterns.length - r.recent.length;
-    if (older > 0) h += '<p class="what">Más atrás en el periodo hay ' + older + ' patr' + (older === 1 ? 'ón marcado' : 'ones marcados') + ' en el gráfico (▲ alcista, ▼ bajista, ● indecisión). Tócalos para ver su nombre.</p>';
+    const cw = ($('#cchart') || {}).clientWidth || 0;
+    const thin = cw && (cw - 80) / r.n < 3; // velas muy finas: el gráfico solo marca los patrones recientes
+    if (older > 0) {
+      h += '<p class="what">Más atrás en el periodo hay ' + older + ' patr' + (older === 1 ? 'ón' : 'ones') +
+        (thin ? '. Con tantas velas, en el gráfico solo se marcan los recientes; con velas más largas o un periodo más corto los verás todos.' : ' marcado' + (older === 1 ? '' : 's') + ' en el gráfico (▲ alcista, ▼ bajista, ● indecisión). Tócalos para ver su nombre.') + '</p>';
+    }
     if (r.live) h += '<p class="what">La última vela todavía se está formando: los patrones se buscan solo en velas ya cerradas.</p>';
     h += '</article></div>';
     h += '<p class="muted small study-foot">Datos públicos de ' + (candleData.approx ? 'CoinGecko (velas aproximadas, sin volumen)' : 'Binance (pares USDT; 1 USDT ≈ 1 USD)') + '. Se actualiza cada minuto mientras esta vista está abierta. El estudio describe lo que pasó en el gráfico; no predice el futuro.</p>';
@@ -1374,8 +1453,32 @@
       if (Date.now() - candleTry > 5000) loadCandles(true); // empezó una vela nueva
       return;
     }
-    if (liveIntoLast(list)) candleCtl.update();
+    if (Date.now() - candleDrawn < 1000) return; // como mucho, un redibujo por segundo
+    if (liveIntoLast(list)) { candleDrawn = Date.now(); candleCtl.update(); }
   }
+
+  /* Periodo a estudiar: lista o fecha de inicio */
+  $('#candles-in').addEventListener('change', (e) => {
+    const t = e.target;
+    if (!candleSym) return;
+    if (t.id === 'per-sel') {
+      if (t.value === 'custom') {
+        const f = fromYmd(store.prefs.candleFrom);
+        if (!(isNum(f) && f < Date.now())) {
+          const P = candlePeriod(candleTf()).P || study.periodOf(candleTf());
+          store.setPref('candleFrom', ymd(Date.now() - P.ms));
+        }
+      }
+      store.setPref('candlePer', t.value);
+      loadCandles();
+      if (t.value === 'custom') { const inp = $('#per-from'); if (inp) inp.focus(); }
+    } else if (t.id === 'per-from') {
+      const f = fromYmd(t.value);
+      if (!isNum(f) || f >= Date.now()) { toast('Elige una fecha anterior a hoy.', { err: true }); return; }
+      store.setPref('candleFrom', t.value);
+      loadCandles();
+    }
+  });
 
   $('#dlg-candles').addEventListener('close', () => {
     candleSym = null;

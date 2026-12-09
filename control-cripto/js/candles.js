@@ -11,12 +11,13 @@
 
   const DTF = {};
   const dtf = (k, o) => DTF[k] || (DTF[k] = new Intl.DateTimeFormat('es', o));
-  /* Etiquetas del eje X según la duración de la vela */
-  function axisFmt(tf) {
-    if (tf === '15m') return (t) => dtf('hm', { hour: '2-digit', minute: '2-digit' }).format(t);
-    if (tf === '1h') return (t) => dtf('wd', { weekday: 'short' }).format(t).replace('.', '') + ' ' + dtf('hm', { hour: '2-digit', minute: '2-digit' }).format(t);
-    if (tf === '1w') return fmt.monthYear;
-    return fmt.dayMonth;
+  /* Etiquetas del eje X según cuánto tiempo abarca el gráfico */
+  function axisFmt(tf, span) {
+    const H = 3600000;
+    if (tf === '1w' || span > 300 * 24 * H) return fmt.monthYear;
+    if (span > 8 * 24 * H || tf === '1d') return fmt.dayMonth;
+    if (span > 30 * H) return (t) => dtf('wd', { weekday: 'short' }).format(t).replace('.', '') + ' ' + dtf('hm', { hour: '2-digit', minute: '2-digit' }).format(t);
+    return (t) => dtf('hm', { hour: '2-digit', minute: '2-digit' }).format(t);
   }
   /* Fecha completa para el detalle de una vela */
   function tipFmt(tf) {
@@ -49,7 +50,7 @@
 
     const pats = new Map();
     for (const p of o.patterns || []) pats.set(p.i, p);
-    const xFmt = axisFmt(o.tf);
+    const xFmt = axisFmt(o.tf, view.length ? view[view.length - 1].t - view[0].t : 0);
     const tFmt = tipFmt(o.tf);
     let hover = -1;
     let geo = null;
@@ -99,8 +100,8 @@
       const lc = view[n - 1];
       const pills = [{ y: y(lc.c) }];
       const lvls = [];
-      (lv.sup || []).forEach((L) => { if (L.price >= lo && L.price <= hi) lvls.push({ L, sup: true, y: y(L.price) }); });
-      (lv.res || []).forEach((L) => { if (L.price >= lo && L.price <= hi) lvls.push({ L, sup: false, y: y(L.price) }); });
+      (lv.sup || []).forEach((L, k) => { if (L.price >= lo && L.price <= hi) lvls.push({ L, k, sup: true, y: y(L.price) }); });
+      (lv.res || []).forEach((L, k) => { if (L.price >= lo && L.price <= hi) lvls.push({ L, k, sup: false, y: y(L.price) }); });
       for (const v of lvls) pills.push({ y: v.y });
       // Cuadrícula y eje de precios (derecha)
       const { ticks, step } = charts.niceTicks(lo, hi, narrow ? 4 : 6);
@@ -141,6 +142,13 @@
         s += '<text x="' + f1(plotR + 2 + pw / 2) + '" y="' + f1(v.y) + '" dy="0.35em" text-anchor="middle" font-size="11" font-weight="700" fill="' + col + '"><title>' + (v.sup ? 'Soporte ' : 'Resistencia ') + esc(fmt.price(v.L.price)) + '</title>' + esc(lab) + '</text>';
       }
       // Velas
+      const words = [];
+      for (const v of lvls) {
+        const col = v.sup ? 'var(--up)' : 'var(--down)';
+        const ty = v.sup ? v.y + 13 : v.y - 5; // resistencia: encima de su línea; soporte: debajo
+        if (ty < pTop + 9 || ty > pBot - 2) continue;
+        words.push('<text x="' + f1(plotR - 5) + '" y="' + f1(ty) + '" text-anchor="end" font-size="11.5" font-weight="700" fill="' + col + '" stroke="var(--panel)" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">' + (v.sup ? 'Soporte' : 'Resistencia') + (v.k ? ' 2' : '') + '</text>');
+      }
       for (let i = 0; i < n; i++) {
         const c = view[i];
         const col = c.c > c.o ? 'var(--up)' : c.c < c.o ? 'var(--down)' : 'var(--ink-2)';
@@ -180,15 +188,16 @@
           s += '<text x="' + (padL + 4) + '" y="' + yy + '" font-size="11.5" fill="var(--ink-2)" stroke="var(--panel)" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"' + pv + '>' + (avgOff > 0 ? '↑' : '↓') + ' Tu promedio ' + esc(fmt.price(avg)) + ' (fuera del gráfico)</text>';
         }
       }
-      // Patrones marcados
+      // Patrones marcados (con velas muy finas, solo los recientes)
       for (const p of o.patterns || []) {
         const c = view[p.i];
-        if (!c) continue;
+        if (!c || (slot < 3 && !p.recent)) continue;
         const x = cx(p.i);
         if (p.bias > 0) s += '<path d="M' + f1(x) + ' ' + f1(y(c.l) + 5) + 'l4.5 7h-9z" fill="var(--up)"/>';
         else if (p.bias < 0) s += '<path d="M' + f1(x) + ' ' + f1(y(c.h) - 5) + 'l4.5 -7h-9z" fill="var(--down)"/>';
         else s += '<circle cx="' + f1(x) + '" cy="' + f1(y(c.h) - 8) + '" r="3" fill="var(--ink-2)"/>';
       }
+      s += words.join('');
       // Precio actual: línea punteada y etiqueta llena en el eje (encima de todo)
       const yl = y(lc.c);
       const colL = lc.c >= lc.o ? 'var(--up)' : 'var(--down)';

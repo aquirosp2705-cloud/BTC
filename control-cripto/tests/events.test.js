@@ -1,0 +1,83 @@
+// Pruebas del calendario de eventos (hora de Ecuador): node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ev = require('../js/events.js');
+
+const iso = (ts) => new Date(ts).toISOString().slice(0, 16);
+const find = (list, type, day) => list.find((e) => e.type === type && ev.dayKey(e.ts) === day);
+
+test('hora de Nueva York → UTC, con y sin horario de verano', () => {
+  assert.equal(iso(ev.zonedToUtc('2026-12-10', '08:30', ev.TZ_NY)), '2026-12-10T13:30'); // invierno: UTC−5
+  assert.equal(iso(ev.zonedToUtc('2027-04-13', '08:30', ev.TZ_NY)), '2027-04-13T12:30'); // verano: UTC−4
+  assert.equal(iso(ev.zonedToUtc('2027-03-12', '08:30', ev.TZ_NY)), '2027-03-12T13:30'); // viernes antes del cambio (14-mar)
+  assert.equal(iso(ev.zonedToUtc('2027-03-15', '08:30', ev.TZ_NY)), '2027-03-15T12:30'); // lunes después
+  assert.equal(iso(ev.zonedToUtc('2027-11-10', '08:30', ev.TZ_NY)), '2027-11-10T13:30'); // ya volvió (7-nov)
+  assert.equal(iso(ev.zonedToUtc('2026-12-09', '14:00', ev.TZ_EC)), '2026-12-09T19:00'); // Ecuador: UTC−5 siempre
+});
+
+test('las fechas oficiales salen en hora de Ecuador', () => {
+  const now = Date.UTC(2026, 11, 9, 4, 0); // 8-dic-2026, 23:00 en Ecuador
+  const all = ev.all(now);
+  const fomc = find(all, 'fomc', '2026-12-09');
+  assert.ok(fomc, 'FOMC del 9-dic');
+  assert.equal(ev.time(fomc.ts), '14:00');
+  assert.equal(ev.time(fomc.extra.ts), '14:30');
+  assert.equal(ev.time(find(all, 'cpi', '2026-12-10').ts), '08:30');
+  assert.equal(ev.time(find(all, 'cpi', '2027-04-13').ts), '07:30'); // EE. UU. en verano: una hora antes en Ecuador
+  assert.equal(ev.time(find(all, 'fomc', '2027-03-17').ts), '13:00');
+  assert.equal(ev.time(find(all, 'jolts', '2027-01-05').ts), '10:00');
+  assert.equal(ev.time(find(all, 'nfp', '2027-01-08').ts), '08:30');
+  assert.equal(find(all, 'cpi', '2026-12-10').sub, 'Dato de noviembre 2026');
+  assert.equal(find(all, 'gdp', '2027-01-28').imp, 2); // primera estimación
+  assert.equal(find(all, 'gdp', '2027-02-25').imp, 1);
+});
+
+test('actas de la Fed 3 semanas después de cada decisión', () => {
+  const all = ev.all(Date.UTC(2026, 11, 9));
+  const fomc = all.filter((e) => e.type === 'fomc');
+  const mins = all.filter((e) => e.type === 'minutes');
+  assert.equal(fomc.length, 8);
+  assert.equal(mins.length, fomc.length);
+  assert.ok(find(all, 'minutes', '2026-12-30'));
+  assert.ok(find(all, 'minutes', '2027-02-17'));
+  assert.ok(find(all, 'minutes', '2027-12-08'));
+});
+
+test('vencimiento de opciones: último viernes del mes a las 03:00 de Ecuador', () => {
+  assert.equal(new Date(ev.lastFriday(2026, 11)).toISOString().slice(0, 10), '2026-12-25');
+  assert.equal(new Date(ev.lastFriday(2027, 0)).toISOString().slice(0, 10), '2027-01-29');
+  assert.equal(new Date(ev.lastFriday(2027, 3)).toISOString().slice(0, 10), '2027-04-30');
+  const all = ev.all(Date.UTC(2026, 11, 9));
+  const dec = find(all, 'opex', '2026-12-25');
+  assert.ok(dec);
+  assert.equal(ev.time(dec.ts), '03:00');
+  assert.equal(dec.imp, 2); // trimestral
+  assert.equal(find(all, 'opex', '2027-01-29').imp, 1);
+});
+
+test('próximos eventos: en orden, sin los viejos y con filtro de importancia', () => {
+  const now = Date.UTC(2026, 11, 9, 4, 0);
+  const up = ev.upcoming(now, { days: 30 });
+  assert.ok(up.length > 5);
+  for (let i = 1; i < up.length; i++) assert.ok(up[i].ts >= up[i - 1].ts);
+  assert.ok(up.every((e) => e.ts >= now - 2 * 3600000 && e.ts <= now + 30 * 86400000));
+  assert.equal(up[0].type, 'fomc');
+  assert.ok(!up.some((e) => e.type === 'nfp' && ev.dayKey(e.ts) === '2026-12-04'), 'el empleo del 4-dic ya pasó');
+  const imp = ev.upcoming(now, { days: 31, minImp: 3 });
+  assert.ok(imp.every((e) => e.imp === 3));
+  assert.deepEqual(imp.map((e) => e.type), ['fomc', 'cpi', 'nfp']);
+});
+
+test('textos de día y cuenta regresiva', () => {
+  const now = Date.UTC(2026, 11, 9, 4, 0); // 8-dic 23:00 Ecuador
+  assert.equal(ev.dayLabel(Date.UTC(2026, 11, 9, 3, 0), now).rel, 'Hoy'); // 8-dic 22:00 Ecuador
+  assert.equal(ev.dayLabel(Date.UTC(2026, 11, 9, 19, 0), now).rel, 'Mañana');
+  assert.equal(ev.dayLabel(Date.UTC(2026, 11, 10, 13, 30), now).rel, '');
+  assert.equal(ev.until(now + 35 * 60000, now), 'en 35 min');
+  assert.equal(ev.until(now + (3 * 60 + 20) * 60000, now), 'en 3 h 20 min');
+  assert.equal(ev.until(now + 15 * 3600000, now), 'en 15 h');
+  assert.equal(ev.until(now + 5 * 86400000, now), 'en 5 días');
+  assert.equal(ev.until(now - 10 * 60000, now), 'hace 10 min');
+  assert.equal(ev.nyAhead(Date.UTC(2027, 5, 1)), 1);
+  assert.equal(ev.nyAhead(Date.UTC(2027, 0, 1)), 0);
+});

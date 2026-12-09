@@ -1828,7 +1828,41 @@
     return '<span class="sub-line pv ' + D(pnl) + '">G/P est. ' + esc(fmt.usd(pnl, { sign: true })) + '</span>';
   }
 
+  /* ---------- Promedio si se ejecutan las compras pendientes (solo simulación) ---------- */
+  function renderProj() {
+    const st = store.state;
+    const orders = st.orders || [];
+    const syms = [...new Set(orders.filter((o) => o.side === 'buy').map((o) => o.sym))];
+    const projs = syms.map((sym) => { const q = market.quote(sym); return calc.projectBuys(st.positions[sym], orders, sym, q && q.price); }).filter(Boolean);
+    $('#sec-proj').hidden = !projs.length;
+    if (!projs.length) { $('#proj-body').innerHTML = ''; return; }
+    // Bajar el promedio es lo que se busca al comprar más barato: se muestra en verde.
+    const chgTag = (x) => (isNum(x) ? '<span class="proj-chg pv ' + (x < -1e-7 ? 'up' : x > 1e-7 ? 'down' : 'flat') + '">' + esc(fmt.pct(x)) + '</span>' : '');
+    let h = '';
+    for (const p of projs) {
+      const sym = p.sym;
+      const hasNow = isNum(p.start.avg);
+      h += '<div class="proj">' +
+        '<div class="proj-now">' + coinCell(sym, hasNow ? 'Promedio hoy' : 'Sin posición aún') +
+        '<div class="proj-v">' + (hasNow ? '<b class="pv">' + esc(fmt.price(p.start.avg)) + '</b><span class="sub-line pv">' + esc(fmt.qty(p.start.qty) + ' ' + sym) + '</span>' : '<span class="muted">—</span>') + '</div></div>' +
+        '<ol class="proj-steps">';
+      p.steps.forEach((s, i) => {
+        const o = s.order;
+        h += '<li><span class="proj-n" aria-hidden="true">' + (i + 1) + '</span>' +
+          '<span class="proj-what">Compra <b class="pv">' + esc(fmt.usd(o.usd)) + '</b> a <b class="pv">' + esc(fmt.price(o.price)) + '</b>' +
+          (o.hitAt ? ' <span class="ord-state hit">¡Llegó!</span>' : '') + '</span>' +
+          '<span class="proj-avg"><span class="muted">promedio</span> <b class="pv">' + esc(fmt.price(s.avg)) + '</b>' + chgTag(s.chg) + '</span></li>';
+      });
+      h += '</ol>' +
+        '<div class="proj-end"><span class="proj-end-l">Promedio final</span> <b class="pv proj-end-v">' + esc(fmt.price(p.end.avg)) + '</b>' + chgTag(p.chg) +
+        '<span class="proj-end-d pv">' + esc(fmt.qty(p.end.qty) + ' ' + sym) + ' · ' + esc(fmt.usd(p.end.invested)) + ' invertidos' + (p.start.invested > 0 ? ' (+' + esc(fmt.usd(p.usd)) + ')' : '') + '</span></div>' +
+        '</div>';
+    }
+    $('#proj-body').innerHTML = h + '<p class="proj-note">Primero la compra más cercana al precio actual. Las ventas pendientes no cambian el promedio. Es solo un cálculo: tus datos cambian cuando confirmas cada orden.</p>';
+  }
+
   function renderOrders() {
+    renderProj();
     const list = (store.state.orders || []).slice();
     const body = $('#ord-body');
     const hits = list.filter((o) => o.hitAt).length;

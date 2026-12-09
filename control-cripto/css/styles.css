@@ -536,6 +536,27 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .ord-empty { padding: 18px 18px 22px; display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; color: var(--ink-2); font-size: 14px; }
 .ord-empty p { max-width: 640px; }
 
+/* ---------- Promedio tras las compras pendientes (simulación) ---------- */
+#proj-body { padding: 0 18px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.proj { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); padding: 12px 14px; display: grid; gap: 8px; max-width: 640px; }
+.proj-now { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.proj-v { text-align: right; font-variant-numeric: tabular-nums; }
+.proj-v b { font-size: 16.5px; font-weight: 750; }
+.proj-steps { list-style: none; margin: 0; padding: 0; display: grid; font-size: 14px; }
+.proj-steps li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-top: 1px dashed var(--line-2); font-variant-numeric: tabular-nums; }
+.proj-n { flex: none; align-self: center; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11.5px; font-weight: 700; background: var(--panel); border: 1px solid var(--line-2); color: var(--ink-2); }
+.proj-what { flex: 1 1 auto; }
+.proj-what .ord-state { font-size: 11.5px; padding: 1px 7px; }
+.proj-avg { margin-left: auto; white-space: nowrap; }
+.proj-chg { display: inline-block; min-width: 58px; text-align: right; font-size: 12.5px; font-weight: 650; margin-left: 6px; }
+.proj-end { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; padding-top: 8px; border-top: 1px solid var(--line-2); font-variant-numeric: tabular-nums; }
+.proj-end-l { font-weight: 650; }
+.proj-end-v { font-size: 18px; font-weight: 750; }
+.proj-end .proj-chg { min-width: 0; margin-left: 0; }
+.proj-end-d { flex-basis: 100%; font-size: 12.5px; color: var(--ink-2); }
+.proj-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-2); max-width: 760px; }
+@media (max-width: 760px) { #proj-body { padding: 0 12px 12px; } }
+
 /* ---------- Posiciones iniciales ---------- */
 .modal.wide { width: min(760px, calc(100vw - 24px)); }
 .init-rows { display: grid; gap: 10px; }

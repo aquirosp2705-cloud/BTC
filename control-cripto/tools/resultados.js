@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Carga sola en data/resultados.json los resultados de los eventos del calendario (js/events.js) que ya salieron.
-   Lo corre GitHub Actions (.github/workflows/control-cripto-resultados.yml) cada 15 minutos en días hábiles, en el
-   horario en que salen los datos de EE. UU. También se puede correr a mano (Node 18 o más nuevo):
+   Lo corre GitHub Actions (.github/workflows/control-cripto-resultados.yml) cada 15 minutos en días hábiles (si no hay
+   nada pendiente termina en segundos). También se puede correr a mano (Node 18 o más nuevo):
      node control-cripto/tools/resultados.js                 → busca lo que falta y lo guarda
      node control-cripto/tools/resultados.js --probar        → solo muestra lo que guardaría
      node control-cripto/tools/resultados.js --probar --recalcular=cpi:2026-11-10,fomc:2026-12-09

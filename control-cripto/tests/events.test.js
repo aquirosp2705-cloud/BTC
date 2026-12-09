@@ -36,7 +36,7 @@ test('actas de la Fed 3 semanas después de cada decisión', () => {
   const all = ev.all(Date.UTC(2026, 11, 9));
   const fomc = all.filter((e) => e.type === 'fomc');
   const mins = all.filter((e) => e.type === 'minutes');
-  assert.equal(fomc.length, 8);
+  assert.equal(fomc.length, 9); // la del 28-oct-2026 (ya salió) y las 8 que vienen
   assert.equal(mins.length, fomc.length);
   assert.ok(find(all, 'minutes', '2026-12-30'));
   assert.ok(find(all, 'minutes', '2027-02-17'));
@@ -102,5 +102,22 @@ test('ya salieron: lo más reciente primero, solo lo pasado y con filtro de impo
   assert.ok(ev.recent(now, { days: 45, minImp: 2 }).every((e) => e.imp >= 2));
   assert.ok(!ev.recent(Date.UTC(2026, 11, 9, 18, 59), { days: 1 }).some((e) => e.type === 'fomc'), 'antes de las 14:00 la Fed todavía no sale');
   assert.equal(ev.dayLabel(Date.UTC(2026, 11, 8, 19, 0), now).rel, 'Ayer');
+});
+
+test('octubre y noviembre de 2026 (ya salieron) con su hora de Ecuador', () => {
+  const all = ev.all(Date.UTC(2026, 11, 9, 20));
+  const at = (key) => { const e = all.find((x) => x.key === key); assert.ok(e, key); return ev.time(e.ts); };
+  assert.equal(at('fomc:2026-10-28'), '13:00'); // EE. UU. todavía en horario de verano
+  assert.equal(at('pce:2026-10-29'), '07:30');
+  assert.equal(at('gdp:2026-10-29'), '07:30');
+  assert.equal(at('jolts:2026-11-03'), '10:00'); // ya en invierno: misma hora que Nueva York
+  assert.equal(at('nfp:2026-11-06'), '08:30');
+  assert.equal(at('cpi:2026-11-10'), '08:30');
+  assert.equal(at('ppi:2026-11-13'), '08:30');
+  assert.equal(at('minutes:2026-11-18'), '14:00');
+  assert.equal(at('pce:2026-11-25'), '08:30');
+  assert.equal(at('jolts:2026-12-01'), '10:00');
+  assert.equal(all.find((x) => x.key === 'gdp:2026-10-29').imp, 2); // primera estimación
+  assert.equal(all.find((x) => x.key === 'gdp:2026-11-25').imp, 1);
 });
 

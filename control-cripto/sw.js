@@ -6,7 +6,7 @@
      apps del sitio (Flujo) pasan directo, sin guardarse.
    - Abre la app al tocar un aviso de orden alcanzada. */
 'use strict';
-const CACHE = 'cc-app-v2';
+const CACHE = 'cc-app-v3';
 const SCOPE = self.registration.scope; // p. ej. https://usuario.github.io/BTC/control-cripto/
 
 // Al instalarse guarda la página y sus archivos (?v=…), así abre sin conexión desde la primera vez.
@@ -25,8 +25,15 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('cc-app-') && k !== CACHE) await caches.delete(k);
+    let upgraded = false;
+    for (const k of await caches.keys()) if (k.startsWith('cc-app-') && k !== CACHE) { await caches.delete(k); upgraded = true; }
     await self.clients.claim();
+    // Llegó una versión nueva: las ventanas que siguen abiertas con la vieja se recargan solas (una vez).
+    if (upgraded) {
+      for (const w of await self.clients.matchAll({ type: 'window' })) {
+        if (w.url.startsWith(SCOPE) && 'navigate' in w) w.navigate(w.url).catch(() => { /* ventana cerrada */ });
+      }
+    }
   })());
 });
 

@@ -150,8 +150,8 @@
     let score = 0;
     for (const [c, w] of used) score += Math.sign(c.d) * w;
     const ref = anyFc ? 'de lo esperado' : 'que el dato anterior';
-    if (score > 0) return { lines, bias: 'neg', why: what + ' más alta ' + ref + ': la Fed tiene menos espacio para bajar tasas (o más razones para subirlas), y eso suele pesarle a BTC.' };
-    if (score < 0) return { lines, bias: 'pos', why: what + ' más baja ' + ref + ': le da espacio a la Fed para bajar tasas, y eso suele favorecer a BTC.' };
+    if (score > 0) return { lines, bias: 'neg', why: what + ' más alta ' + ref + ': le da a la Fed motivos para mantener las tasas altas (o subirlas), y eso suele pesarle a BTC.' };
+    if (score < 0) return { lines, bias: 'pos', why: what + ' más baja ' + ref + ': le da a la Fed espacio para bajar las tasas (o dejar de subirlas), y eso suele favorecer a BTC.' };
     return { lines, bias: 'neutral', why: what + (anyFc ? ' en línea con lo esperado' : ' igual que el dato anterior') + ': sin sorpresa, el efecto en BTC suele ser pequeño.' };
   }
 
@@ -176,8 +176,8 @@
     }
     const s = sj + su;
     const ref = refTxt(sj ? j : u, 'el mes anterior');
-    if (s > 0) return { lines, bias: 'neg', why: 'Empleo más fuerte ' + ref + ': la Fed tiene menos razones para bajar tasas, y eso suele pesarle a BTC.' };
-    if (s < 0) return { lines, bias: 'pos', why: 'Empleo más débil ' + ref + ': le da razones a la Fed para bajar tasas, y eso suele favorecer a BTC (aunque si asusta con una recesión, BTC también puede caer).' };
+    if (s > 0) return { lines, bias: 'neg', why: 'Empleo más fuerte ' + ref + ': le da a la Fed motivos para mantener las tasas altas (o subirlas), y eso suele pesarle a BTC.' };
+    if (s < 0) return { lines, bias: 'pos', why: 'Empleo más débil ' + ref + ': le da a la Fed motivos para bajar las tasas (o dejar de subirlas), y eso suele favorecer a BTC (aunque si asusta con una recesión, BTC también puede caer).' };
     return { lines, bias: j || u ? 'neutral' : null, why: j || u ? 'Empleo sin sorpresas: el efecto en BTC suele ser pequeño.' : 'Mucho empleo suele pesarle a BTC (la Fed no tiene apuro en bajar tasas); poco empleo suele favorecerle.' };
   }
 
@@ -187,28 +187,32 @@
     const lines = ['Vacantes de empleo: ' + show(r.openings) + refs(F, r.fcOpenings, r.prevOpenings, show) + '.'];
     const c = vs(r.openings, r.fcOpenings, r.prevOpenings);
     const s = c ? (c.d > 0.1 ? 1 : c.d < -0.1 ? -1 : 0) : 0;
-    if (s > 0) return { lines, bias: 'neg', why: 'Más vacantes ' + refTxt(c) + ': el empleo sigue firme y la Fed tiene menos razones para bajar tasas; suele pesarle un poco a BTC.' };
-    if (s < 0) return { lines, bias: 'pos', why: 'Menos vacantes ' + refTxt(c) + ': el empleo se enfría y la Fed tiene más razones para bajar tasas; suele favorecer un poco a BTC.' };
+    if (s > 0) return { lines, bias: 'neg', why: 'Más vacantes ' + refTxt(c) + ': el empleo sigue firme y la Fed tiene motivos para mantener las tasas altas; suele pesarle un poco a BTC.' };
+    if (s < 0) return { lines, bias: 'pos', why: 'Menos vacantes ' + refTxt(c) + ': el empleo se enfría y la Fed tiene motivos para bajar las tasas; suele favorecer un poco a BTC.' };
     return { lines, bias: c ? 'neutral' : null, why: 'Sin gran sorpresa: el efecto en BTC suele ser pequeño.' };
   }
 
   function growth(r, F) {
     if (!isNum(r.gdp)) return null;
     const show = (x) => F.pc(x, 1);
-    const lines = [(round(r.gdp, 1) >= 0 ? 'La economía creció ' + show(r.gdp) : 'La economía se achicó ' + F.abs(r.gdp, 1) + ' %') + ' anualizado en el trimestre' + refs(F, r.fcGdp, r.prevGdp, show, 'trimestre anterior') + '.'];
-    const c = vs(r.gdp, r.fcGdp, r.prevGdp);
+    // En la 2.ª y 3.ª estimación se compara con la estimación anterior del mismo trimestre (prevEstGdp)
+    const est = isNum(r.prevEstGdp);
+    const prev = est ? r.prevEstGdp : r.prevGdp;
+    const lines = [(round(r.gdp, 1) >= 0 ? 'La economía creció ' + show(r.gdp) : 'La economía se achicó ' + F.abs(r.gdp, 1) + ' %') + ' anualizado en el trimestre' + refs(F, r.fcGdp, prev, show, est ? 'estimación anterior' : 'trimestre anterior') + '.'];
+    const c = vs(r.gdp, r.fcGdp, prev);
     const s = c ? (c.d > 0.3 ? 1 : c.d < -0.3 ? -1 : 0) : 0;
-    const ref = refTxt(c, 'el trimestre anterior');
-    if (s > 0) return { lines, bias: 'mixed', why: 'Creció más ' + ref + ': buena señal para la economía, pero le quita razones a la Fed para bajar tasas. El efecto en BTC suele ser mixto.' };
-    if (s < 0) return { lines, bias: 'mixed', why: 'Creció menos ' + ref + ': le da razones a la Fed para bajar tasas, pero preocupa por la economía. El efecto en BTC suele ser mixto.' };
+    const ref = refTxt(c, est ? 'la estimación anterior' : 'el trimestre anterior');
+    if (s > 0) return { lines, bias: 'mixed', why: 'Creció más ' + ref + ': buena señal para la economía, pero le da a la Fed motivos para mantener las tasas altas. El efecto en BTC suele ser mixto.' };
+    if (s < 0) return { lines, bias: 'mixed', why: 'Creció menos ' + ref + ': le da a la Fed motivos para bajar las tasas, pero preocupa por la economía. El efecto en BTC suele ser mixto.' };
     return { lines, bias: c ? 'neutral' : null, why: 'Sin gran sorpresa: el efecto en BTC suele ser pequeño.' };
   }
 
   const NO_DATA = { minutes: 1, opex: 1 }; // tipos que no traen cifras
 
   /* type: tipo del evento (fomc, cpi, nfp…); r: sus números (de data/resultados.json) o null; opt.nf(x, decimales) para
-     formatear como la app. → { lines: [texto], bias: 'pos'|'neg'|'mixed'|'neutral'|null, label, why, note, src } o null
-     si todavía no hay resultado. r puede traer note (una línea más), bias y why (para corregir la lectura automática). */
+     formatear como la app. → { lines: [texto], bias: 'pos'|'neg'|'mixed'|'neutral'|null, label, why, src } o null
+     si todavía no hay resultado. r puede traer note (una línea más), bias y why (para corregir la lectura automática);
+     en note y why, {4.6} se muestra como número con el formato de la app. */
   function describe(type, r, opt) {
     const F = fmtr(opt);
     let out = null;
@@ -225,9 +229,11 @@
     }
     if (!out) return null;
     if (r && typeof r === 'object') {
-      if (typeof r.note === 'string' && r.note) out.lines.push(r.note);
+      // En los textos, {4.6} es un número: se muestra con el formato de la app (4,6 o 4.6)
+      const nums = (t) => t.replace(/\{(-?\d+(?:\.(\d+))?)\}/g, (m, n, dec) => (+n < 0 ? '−' : '') + F.abs(+n, dec ? dec.length : 0));
+      if (typeof r.note === 'string' && r.note) out.lines.push(nums(r.note));
       if (BIAS[r.bias]) out.bias = r.bias;
-      if (typeof r.why === 'string' && r.why) out.why = r.why;
+      if (typeof r.why === 'string' && r.why) out.why = nums(r.why);
       if (typeof r.src === 'string' && /^https:\/\//.test(r.src)) out.src = r.src;
     }
     out.label = out.bias ? BIAS[out.bias] : '';

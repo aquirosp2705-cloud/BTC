@@ -511,8 +511,41 @@
       '<button type="button" class="btn sm" data-act="csv">' + ICON.table + 'Exportar a Excel (CSV)</button></div></div>';
   }
 
+  /* ---------- La app se actualiza sola ----------
+     Al abrirla, al volver a ella y cada 10 min se fija si se publicó una versión nueva (cambian los ?v= de los
+     archivos de index.html). Si la hay, se recarga sola; si estás escribiendo algo, espera y muestra un aviso. */
+  let newVersion = false;
+  const ASSET_RE = /<(?:script|link)\b[^>]*?\s(?:src|href)="([^"]+\?v=[^"]*)"/g;
+  const assetSig = (list) => list.map((u) => u.replace(/^\.\//, '')).sort().join('|');
+  const myAssets = () => assetSig($$('script[src], link[href]').map((el) => el.getAttribute('src') || el.getAttribute('href')).filter((u) => /\?v=/.test(u)));
+  let verBusy = false;
+  async function checkVersion() {
+    if (verBusy || document.hidden || navigator.onLine === false) return;
+    verBusy = true;
+    try {
+      const page = new URL('./', location.href).href;
+      const r = await fetch(page, { cache: 'no-store' });
+      if (!r.ok || !/text\/html/.test(r.headers.get('content-type') || '')) return;
+      const html = await r.text();
+      const remote = assetSig(Array.from(html.matchAll(ASSET_RE), (m) => m[1]));
+      if (!remote || remote === myAssets()) return;
+      // Deja la página nueva en la memoria del navegador para que la recarga no traiga la copia vieja
+      try { await fetch(page, { cache: 'reload' }); } catch (e) { /* igual se intenta */ }
+      const busy = editing || $('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+      let tried = null;
+      try { tried = sessionStorage.getItem('cc:upd'); } catch (e) { /* sin sessionStorage */ }
+      if (busy || tried === remote) { // ocupado, o ya se recargó por esta versión y no tomó: aviso con botón
+        if (!newVersion) { newVersion = true; renderBanners(); }
+        return;
+      }
+      try { sessionStorage.setItem('cc:upd', remote); } catch (e) { /* sin sessionStorage */ }
+      location.reload();
+    } catch (e) { /* sin conexión: se revisa después */ } finally { verBusy = false; }
+  }
+
   function renderBanners() {
     const b = [];
+    if (newVersion) b.push('<div class="banner"><span><b>Hay una versión nueva de la app.</b> Toca Actualizar para verla.</span><button type="button" class="btn sm primary" data-act="appupdate">Actualizar</button></div>');
     if (!store.storageOk()) b.push('<div class="banner"><span>Este navegador no permite guardar datos (¿modo privado?). Exporta un respaldo antes de cerrar.</span></div>');
     if (store.state.demo) b.push('<div class="banner"><span>Estás viendo <b>datos de ejemplo</b> con precios reales. Cuando quieras, bórralos y registra tus propias compras.</span><button type="button" class="btn sm" data-act="cleardemo">Empezar con mis datos</button></div>');
     if (!isStandalone() && !store.prefs.installNagOff && !wasInstalled()) {
@@ -2613,6 +2646,7 @@
         case 'ofill': fillOrderUI(act.dataset.id); break;
         case 'ocancel': cancelOrderUI(act.dataset.id); break;
         case 'orderchange': ordF.sym = null; ordF.live = NaN; $('#order-picked').hidden = true; $('#order-coin-field').hidden = false; renderOrderPcts(); orderUpdate(); $('#order-coin').focus(); break;
+        case 'appupdate': location.reload(); break;
         case 'cleardemo':
           if (CC.sync && CC.sync.connected) {
             const had = await CC.sync.reloadFromGitHub();
@@ -2740,6 +2774,10 @@
     setInterval(checkHistory, 180000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkHistory, 1500); });
     renderInstall();
+    // Versión nueva publicada: se recarga sola (ver checkVersion)
+    setTimeout(checkVersion, 6000);
+    setInterval(checkVersion, 10 * 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkVersion, 800); });
     // Service worker: permite instalar la app y abrirla sin conexión (siempre usa la versión más nueva si hay red).
     if ('serviceWorker' in navigator && window.isSecureContext) {
       const reg = () => navigator.serviceWorker.register('sw.js', { scope: './' }).catch((e) => console.warn('Service worker:', e && e.message));

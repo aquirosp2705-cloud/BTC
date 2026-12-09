@@ -139,3 +139,34 @@ test('frase final: qué hizo BTC y si fue lo de siempre', () => {
   assert.equal(im.verdict('neg', null), '');
   assert.equal(im.verdict('neg', rx(null, null)), '');
 });
+
+test('números entre llaves en las notas: con el formato de la app', () => {
+  const r = { lo: 4, hi: 4.25, prevLo: 3.75, prevHi: 4, note: 'Ve la tasa en {4.6} % (antes {4.1} %); {-0.25} puntos; {12} votos.' };
+  assert.equal(im.describe('fomc', r).lines[1], 'Ve la tasa en 4,6 % (antes 4,1 %); −0,25 puntos; 12 votos.');
+  const nf = (x, d) => new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+  assert.equal(im.describe('fomc', r, { nf }).lines[1], 'Ve la tasa en 4.6 % (antes 4.1 %); −0.25 puntos; 12 votos.');
+});
+
+test('PIB: la 2.ª estimación se compara con la anterior del mismo trimestre', () => {
+  const g = im.describe('gdp', { gdp: 4.3, fcGdp: 3.5, prevEstGdp: 3.4 });
+  assert.equal(g.lines[0], 'La economía creció 4,3 % anualizado en el trimestre (esperado 3,5 %; estimación anterior 3,4 %).');
+  const g2 = im.describe('gdp', { gdp: 4.0, prevEstGdp: 3.4 });
+  assert.match(g2.why, /que la estimación anterior/);
+});
+
+test('data/resultados.json: cada resultado es de un evento del calendario y se puede leer', () => {
+  const ev = require('../js/events.js');
+  const R = require('../data/resultados.json');
+  assert.ok(R.items && typeof R.items === 'object');
+  const all = ev.all(Date.UTC(2026, 11, 9, 20));
+  const byKey = new Map(all.map((e) => [e.key, e]));
+  for (const [k, r] of Object.entries(R.items)) {
+    const e = byKey.get(k);
+    assert.ok(e, 'sin evento en el calendario: ' + k);
+    const d = im.describe(e.type, r);
+    assert.ok(d && d.lines.length && d.why, 'sin texto: ' + k);
+    assert.ok(!/\{|\}|undefined|NaN/.test(d.lines.join(' ') + d.why), 'texto raro en ' + k + ': ' + d.lines.join(' '));
+    if (r.src) assert.match(r.src, /^https:\/\/www\.(federalreserve|bls|bea)\.gov\//, 'fuente oficial en ' + k);
+  }
+});
+

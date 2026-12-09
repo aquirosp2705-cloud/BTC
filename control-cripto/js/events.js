@@ -121,8 +121,10 @@
     return p.year + '-' + p.month + '-' + p.day;
   }
 
-  /* Todos los eventos conocidos, en orden. Cada uno: { id, key, type, ts (UTC ms), name, short, sub, imp, what, src, extra }
-     key = tipo + fecha de Nueva York (p. ej. «cpi:2026-12-10»): con ella se buscan sus resultados en data/resultados.json. */
+  /* Todos los eventos conocidos, en orden. Cada uno: { id, key, type, ts (UTC ms), name, short, sub, imp, what, src, extra, ref, est }
+     key = tipo + fecha de Nueva York (p. ej. «cpi:2026-12-10»): con ella se buscan sus resultados en data/resultados.json.
+     ref = qué informa: el mes del dato («2026-11»), el trimestre del PIB («2026-3», con est = número de estimación) o la
+     fecha de la reunión de la Fed (decisión y actas). Lo usa tools/resultados.js para buscar el resultado. */
   function all(now) {
     const ev = [];
     const add = (type, ts, sub, o) => {
@@ -130,19 +132,19 @@
       ev.push(Object.assign({ id: type + '-' + ts, key: type + ':' + dateIn(ts, TZ_NY), type, ts, name: T.name, short: T.short, sub: sub || '', imp: T.imp, what: T.what, src: SRC[T.src] }, o || {}));
     };
     for (const [d, sep] of FOMC) {
-      add('fomc', ny(d, '14:00'), sep ? 'Con proyecciones económicas de la Fed' : '', { extra: { label: 'Conferencia de prensa', ts: ny(d, '14:30') } });
+      add('fomc', ny(d, '14:00'), sep ? 'Con proyecciones económicas de la Fed' : '', { extra: { label: 'Conferencia de prensa', ts: ny(d, '14:30') }, ref: d });
       // Las actas salen 3 semanas después de la decisión, a las 14:00 de Nueva York.
       const dd = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) + 21 * DAY).toISOString().slice(0, 10);
-      add('minutes', ny(dd, '14:00'), 'De la reunión del ' + Number(d.slice(8, 10)) + ' de ' + MONTHS[+d.slice(5, 7) - 1] + ' (la Fed las publica 3 semanas después)');
+      add('minutes', ny(dd, '14:00'), 'De la reunión del ' + Number(d.slice(8, 10)) + ' de ' + MONTHS[+d.slice(5, 7) - 1] + ' (la Fed las publica 3 semanas después)', { ref: d });
     }
-    for (const [d, ym] of CPI) add('cpi', ny(d, '08:30'), 'Dato de ' + monthName(ym));
-    for (const [d, ym] of NFP) add('nfp', ny(d, '08:30'), 'Dato de ' + monthName(ym));
-    for (const [d, ym] of PPI) add('ppi', ny(d, '08:30'), 'Dato de ' + monthName(ym));
-    for (const [d, ym] of JOLTS) add('jolts', ny(d, '10:00'), 'Dato de ' + monthName(ym));
-    for (const [d, ym] of PCE) add('pce', ny(d, '08:30'), 'Dato de ' + monthName(ym));
+    for (const [d, ym] of CPI) add('cpi', ny(d, '08:30'), 'Dato de ' + monthName(ym), { ref: ym });
+    for (const [d, ym] of NFP) add('nfp', ny(d, '08:30'), 'Dato de ' + monthName(ym), { ref: ym });
+    for (const [d, ym] of PPI) add('ppi', ny(d, '08:30'), 'Dato de ' + monthName(ym), { ref: ym });
+    for (const [d, ym] of JOLTS) add('jolts', ny(d, '10:00'), 'Dato de ' + monthName(ym), { ref: ym });
+    for (const [d, ym] of PCE) add('pce', ny(d, '08:30'), 'Dato de ' + monthName(ym), { ref: ym });
     for (const [d, q, e] of GDP) {
       const [y, n] = q.split('-');
-      add('gdp', ny(d, '08:30'), QN[+n] + ' trimestre ' + y + ', ' + EST[e], { imp: e === 1 ? 2 : 1 });
+      add('gdp', ny(d, '08:30'), QN[+n] + ' trimestre ' + y + ', ' + EST[e], { imp: e === 1 ? 2 : 1, ref: q, est: e });
     }
     // Vencimientos de opciones de BTC: último viernes de cada mes, 08:00 UTC (de 2 meses atrás a 12 meses adelante).
     const base = new Date(isFinite(now) ? now : Date.now());

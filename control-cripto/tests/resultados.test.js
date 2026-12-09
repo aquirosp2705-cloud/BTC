@@ -1,0 +1,362 @@
+// Pruebas del buscador automático de resultados (tools/). Correr: node tests/resultados.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const lib = require('../tools/resultados-lib.js');
+const tool = require('../tools/resultados.js');
+const events = require('../js/events.js');
+const impact = require('../js/impact.js');
+
+// Serie mensual de FRED a partir de un índice que crece `g` % por mes desde `start` (con algunos meses a mano).
+function monthly(from, to, start, g, over) {
+  const lines = ['observation_date,X'];
+  let v = start;
+  for (let d = from; d <= to; d = lib.monthDate(d.slice(0, 7), 1)) {
+    const x = over && over[d] !== undefined ? over[d] : Math.round(v * 1000) / 1000;
+    lines.push(d + ',' + (x === null ? '' : x));
+    v *= 1 + g / 100;
+  }
+  return lines.join('\n');
+}
+
+test('CSV de FRED: encabezado nuevo o viejo, datos que faltan y respuestas que no son CSV', () => {
+  const a = lib.parseFredCsv('observation_date,CPIAUCSL\n2025-09-01,324.368\n2025-10-01,\n2025-11-01,325.031\n');
+  assert.equal(a.get('2025-09-01'), 324.368);
+  assert.equal(a.get('2025-10-01'), null);
+  assert.equal(a.get('2025-11-01'), 325.031);
+  const b = lib.parseFredCsv('DATE,UNRATE\r\n2026-10-01,4.1\r\n2026-11-01,.\r\n');
+  assert.equal(b.get('2026-10-01'), 4.1);
+  assert.equal(b.get('2026-11-01'), null);
+  assert.equal(lib.parseFredCsv('<!DOCTYPE html><html>Error</html>'), null);
+  assert.equal(lib.parseFredCsv(''), null);
+});
+
+test('fechas de las observaciones: meses y trimestres', () => {
+  assert.equal(lib.monthDate('2026-11', 0), '2026-11-01');
+  assert.equal(lib.monthDate('2026-01', -1), '2025-12-01');
+  assert.equal(lib.monthDate('2026-11', -13), '2025-10-01');
+  assert.equal(lib.quarterDate('2026-3', 0), '2026-07-01');
+  assert.equal(lib.quarterDate('2026-1', -1), '2025-10-01');
+});
+
+test('inflación: variación del mes (ajustada) y de 12 meses (sin ajustar), con el dato anterior', () => {
+  const head = lib.parseFredCsv(monthly('2025-01-01', '2026-11-01', 300, 0.3, { '2026-11-01': 326.1, '2026-10-01': 325.0, '2026-09-01': 323.4 }));
+  const core = lib.parseFredCsv(monthly('2025-01-01', '2026-11-01', 310, 0.26));
+  const nsa = lib.parseFredCsv(monthly('2025-01-01', '2026-11-01', 299, 0.29));
+  const it = lib.inflationItem({ head, core, headNsa: nsa, coreNsa: core }, '2026-11');
+  assert.equal(it.mom, 0.3); // 326,1 / 325,0
+  assert.equal(it.prevMom, 0.5); // 325,0 / 323,4
+  assert.equal(it.coreMom, 0.3); // 0,26 % redondeado
+  assert.equal(it.prevCoreMom, 0.3);
+  assert.equal(it.yoy, 3.5);
+  assert.equal(typeof it.coreYoy, 'number');
+  // El mes todavía no salió
+  assert.equal(lib.inflationItem({ head, core }, '2026-12'), null);
+  // Una serie todavía no se actualizó: espera, salvo que ya pasaron horas (partialOk)
+  const late = lib.parseFredCsv(monthly('2025-01-01', '2026-10-01', 310, 0.25));
+  assert.equal(lib.inflationItem({ head, core: late }, '2026-11'), null);
+  const p = lib.inflationItem({ head, core: late }, '2026-11', true);
+  assert.equal(p.mom, 0.3);
+  assert.equal(p.coreMom, undefined);
+});
+
+test('inflación: sin el dato de hace un año (cierre del gobierno de 2025) no hay cifra de 12 meses y se explica', () => {
+  const nsa = lib.parseFredCsv(monthly('2025-01-01', '2026-10-01', 299, 0.29, { '2025-10-01': null }));
+  const head = lib.parseFredCsv(monthly('2025-01-01', '2026-10-01', 300, 0.3));
+  const it = lib.inflationItem({ head, headNsa: nsa }, '2026-10');
+  assert.equal(it.yoy, undefined);
+  assert.equal(it.prevYoy, undefined);
+  assert.match(it.note, /no hay cifra de 12 meses: no hay dato de octubre de 2025/);
+});
+
+test('redondeo como en los boletines: la mitad se aleja del cero', () => {
+  assert.equal(lib.rnd(0.25, 1), 0.3);
+  assert.equal(lib.rnd(-0.25, 1), -0.3);
+  assert.equal(lib.rnd(0.24999, 1), 0.2);
+  assert.equal(lib.rnd(-0.04, 1), 0); // sin «−0»
+  assert.ok(!Object.is(lib.rnd(-0.04, 1), -0));
+});
+
+test('empleo: empleos creados, desempleo, dato anterior y corrección de los dos meses anteriores', () => {
+  const pay = lib.parseFredCsv('observation_date,PAYEMS\n2026-07-01,160000\n2026-08-01,160050\n2026-09-01,160150\n2026-10-01,160290\n2026-11-01,160284\n');
+  const un = lib.parseFredCsv('observation_date,UNRATE\n2026-10-01,4.1\n2026-11-01,4.0\n');
+  // El informe anterior (octubre) había dicho: octubre +165, septiembre +60
+  const it = lib.nfpItem(pay, un, '2026-11', { jobs: 165, prevJobs: 60 });
+  assert.equal(it.jobs, -6);
+  assert.equal(it.prevJobs, 140);
+  assert.equal(it.unemp, 4.0);
+  assert.equal(it.prevUnemp, 4.1);
+  // (140 − 165) + (100 − 60) = +15
+  assert.match(it.note, /septiembre y octubre se corrigieron al alza: \{15\} mil empleos más/);
+  const down = lib.nfpItem(pay, un, '2026-11', { jobs: 200, prevJobs: 150 });
+  assert.match(down.note, /a la baja: \{110\} mil empleos menos/);
+  assert.equal(lib.nfpItem(pay, un, '2026-12', null), null); // todavía no salió
+  // En enero BLS revisa toda la serie: no se calcula la corrección
+  const jan = lib.parseFredCsv('observation_date,PAYEMS\n2025-10-01,1\n2025-11-01,2\n2025-12-01,3\n2026-01-01,4\n');
+  const unj = lib.parseFredCsv('observation_date,UNRATE\n2026-01-01,4.0\n');
+  assert.equal(lib.nfpItem(jan, unj, '2026-01', { jobs: 1, prevJobs: 1 }).note, undefined);
+});
+
+test('vacantes (miles → millones) y PIB (1.ª estimación contra el trimestre anterior; 2.ª contra la anterior)', () => {
+  const j = lib.parseFredCsv('observation_date,JTSJOL\n2026-09-01,7530\n2026-10-01,7740\n');
+  assert.deepEqual(lib.joltsItem(j, '2026-10'), { openings: 7.74, prevOpenings: 7.53 });
+  assert.equal(lib.joltsItem(j, '2026-11'), null);
+  const g = lib.parseFredCsv('observation_date,A191RL1Q225SBEA\n2026-04-01,2.2\n2026-07-01,3.4\n');
+  assert.deepEqual(lib.gdpItem(g, '2026-3', 1, null, false), { gdp: 3.4, prevGdp: 2.2 });
+  assert.equal(lib.gdpItem(g, '2026-4', 1, null, false), null);
+  // 2.ª estimación: FRED todavía muestra la 1.ª (igual a la anterior) → espera, salvo que ya pasaron horas
+  assert.equal(lib.gdpItem(g, '2026-3', 2, 3.4, false), null);
+  const sure = lib.gdpItem(g, '2026-3', 2, 3.4, true);
+  assert.equal(sure.prevEstGdp, 3.4);
+  const g2 = lib.parseFredCsv('observation_date,A191RL1Q225SBEA\n2026-04-01,2.2\n2026-07-01,4.3\n');
+  const it = lib.gdpItem(g2, '2026-3', 2, 3.4, false);
+  assert.equal(it.gdp, 4.3);
+  assert.equal(it.prevEstGdp, 3.4);
+  assert.equal(it.note, 'Es la segunda estimación del 3.er trimestre: la primera había dado {3.4} %.');
+});
+
+// Comunicados con la redacción de la Fed (párrafos como en federalreserve.gov)
+const ST = {
+  hike: '<div id="article"><p>Recent indicators suggest that economic activity has been expanding at a solid pace.</p><p>In support of its goals, the Committee decided to raise the target range for the federal funds rate by 1/4 percentage point to 4&#8209;1/4 to 4-1/2 percent. In considering the extent and timing of additional adjustments to the target range for the federal funds rate, the Committee will carefully assess incoming data.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Michelle W. Bowman; Susan M. Collins; Lisa D. Cook; Austan D. Goolsbee; Philip N. Jefferson; Alberto G. Musalem; Jeffrey R. Schmid; Stephen I. Miran; and Christopher J. Waller.</p></div>',
+  holdDissentUp: '<p>In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Michelle W. Bowman; Susan M. Collins; Austan D. Goolsbee; Philip N. Jefferson; Alberto G. Musalem; Stephen I. Miran; and Christopher J. Waller. Voting against the action were Lisa D. Cook and Beth M. Hammack, who preferred to raise the target range for the federal funds rate by 1/4 percentage point at this meeting.</p>',
+  cutTwoDissents: '<p>In support of its goals and in light of the shift in the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-3/4 to 4 percent.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Michelle W. Bowman; Susan M. Collins; Lisa D. Cook; Austan D. Goolsbee; Philip N. Jefferson; Alberto G. Musalem; and Christopher J. Waller. Voting against this action were Stephen I. Miran, who preferred to lower the target range for the federal funds rate by 1/2 percentage point at this meeting, and Jeffrey R. Schmid, who preferred no change to the target range for the federal funds rate at this meeting.</p>',
+  hikeNoAmount: '<p>In support of its goals, the Committee decided to raise the target range for the federal funds rate to 5&#8209;1/4 to 5&#8209;1/2&nbsp;percent.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Michelle W. Bowman; Lisa D. Cook; Austan D. Goolsbee; Patrick Harker; Philip N. Jefferson; Neel Kashkari; Lorie K. Logan; and Christopher J. Waller.</p>',
+};
+
+test('comunicado de la Fed: subida con cuánto subió, votación unánime', () => {
+  const p = lib.parseStatement(ST.hike);
+  assert.equal(p.action, 'raise');
+  assert.equal(p.lo, 4.25);
+  assert.equal(p.hi, 4.5);
+  assert.equal(p.amt, 0.25);
+  assert.equal(p.vote, '12 a 0');
+  const it = lib.fomcItem(p, null, 4.5);
+  assert.deepEqual([it.prevLo, it.prevHi], [4, 4.25]);
+  assert.equal(it.note, 'Era lo esperado.');
+  assert.equal(it.bias, undefined); // la lectura normal: subió → suele pesarle
+  const d = impact.describe('fomc', it, {});
+  assert.match(d.lines[0], /La Fed subió la tasa 0,25 puntos: quedó en 4,25 %–4,50 % \(antes 4,00 %–4,25 %\)/);
+  assert.equal(d.bias, 'neg');
+});
+
+test('comunicado de la Fed: pausa con dos votos para subir → «pausa con ganas de subir»', () => {
+  const p = lib.parseStatement(ST.holdDissentUp);
+  assert.equal(p.action, 'hold');
+  assert.deepEqual([p.lo, p.hi], [3.75, 4]);
+  assert.equal(p.vote, '10 a 2');
+  assert.deepEqual(p.against, [{ names: ['Lisa D. Cook', 'Beth M. Hammack'], dir: 'raise', amt: 0.25 }]);
+  const it = lib.fomcItem(p, null, null);
+  assert.deepEqual([it.prevLo, it.prevHi], [3.75, 4]);
+  assert.equal(it.note, 'Votaron en contra Lisa Cook y Beth Hammack, que querían subirla {0.25} puntos.');
+  assert.equal(it.bias, 'neg');
+  const d = impact.describe('fomc', it, {});
+  assert.match(d.lines.join(' '), /La Fed mantuvo la tasa en 3,75 %–4,00 %\. Votación: 10 a 2\. Votaron en contra Lisa Cook y Beth Hammack, que querían subirla 0,25 puntos\./);
+  assert.equal(d.bias, 'neg');
+});
+
+test('comunicado de la Fed: baja con dos votos en contra distintos', () => {
+  const p = lib.parseStatement(ST.cutTwoDissents);
+  assert.equal(p.action, 'lower');
+  assert.deepEqual([p.lo, p.hi, p.amt], [3.75, 4, 0.25]);
+  assert.equal(p.vote, '10 a 2');
+  assert.deepEqual(p.against, [
+    { names: ['Stephen I. Miran'], dir: 'lower', amt: 0.5 },
+    { names: ['Jeffrey R. Schmid'], dir: 'hold', amt: null },
+  ]);
+  const it = lib.fomcItem(p, null, 4);
+  assert.deepEqual([it.prevLo, it.prevHi], [4, 4.25]);
+  assert.equal(it.note, 'Era lo esperado. Votaron en contra Stephen Miran, que quería bajarla {0.50} puntos, y Jeffrey Schmid, que quería mantenerla.');
+  assert.equal(it.bias, undefined);
+  assert.equal(impact.describe('fomc', it, {}).bias, 'pos');
+});
+
+test('comunicado de la Fed: subida sin decir cuánto (usa la tasa anterior) y sorpresa frente a lo esperado', () => {
+  const p = lib.parseStatement(ST.hikeNoAmount);
+  assert.deepEqual([p.action, p.lo, p.hi, p.amt], ['raise', 5.25, 5.5, null]);
+  assert.equal(p.vote, '11 a 0');
+  const it = lib.fomcItem(p, { lo: 5, hi: 5.25 }, 5.25);
+  assert.deepEqual([it.prevLo, it.prevHi], [5, 5.25]);
+  assert.match(it.note, /^No era lo esperado: el mercado esperaba que el techo del rango quedara en \{5\.25\} %\.$/);
+  assert.equal(it.bias, 'neg');
+  // Una tasa anterior que no cuadra con «subió» no se usa
+  const odd = lib.fomcItem(p, { lo: 5.25, hi: 5.5 }, null);
+  assert.equal(odd.prevHi, undefined);
+  assert.equal(lib.parseStatement('<p>Nothing to see.</p>'), null);
+});
+
+test('actas: la página tiene que ser la de las actas', () => {
+  assert.deepEqual(lib.minutesItem('<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>', '2026-10-28'), { note: 'Ya están publicadas las actas de la reunión del 28 de octubre.' });
+  assert.equal(lib.minutesItem('<p>Page not found</p>', '2026-10-28'), null);
+});
+
+test('lo esperado (Forex Factory): números, unidades y el día de Nueva York', () => {
+  assert.equal(lib.ffNum('0.3%'), 0.3);
+  assert.equal(lib.ffNum('-0.1%'), -0.1);
+  assert.equal(lib.ffNum('55K'), 55);
+  assert.equal(lib.ffNum('7.40M'), 7.4);
+  assert.equal(lib.ffNum(''), null);
+  const day = (ts) => events.dateIn(ts, events.TZ_NY);
+  const rows = lib.parseFF(JSON.stringify([
+    { title: 'Core CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', impact: 'High', forecast: '0.3%', previous: '0.3%' },
+    { title: 'CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', impact: 'High', forecast: '0.2%', previous: '0.4%' },
+    { title: 'CPI y/y', country: 'USD', date: '2026-12-10T08:30:00-05:00', impact: 'High', forecast: '', previous: '' },
+    { title: 'CPI m/m', country: 'CAD', date: '2026-12-10T08:30:00-05:00', impact: 'High', forecast: '0.9%', previous: '0.1%' },
+    { title: 'Federal Funds Rate', country: 'USD', date: '2026-12-09T14:00:00-05:00', impact: 'High', forecast: '4.25%', previous: '4.00%' },
+    { title: 'Non-Farm Employment Change', country: 'USD', date: '2026-12-04T08:30:00-05:00', impact: 'High', forecast: '86K', previous: '144K' },
+  ]), day);
+  assert.deepEqual(lib.forecastsFor('cpi', '2026-12-10', rows), { fcMom: 0.2, fcCoreMom: 0.3 });
+  assert.deepEqual(lib.forecastsFor('fomc', '2026-12-09', rows), { fcHi: 4.25 });
+  assert.deepEqual(lib.forecastsFor('nfp', '2026-12-04', rows), { fcJobs: 86 });
+  assert.deepEqual(lib.forecastsFor('cpi', '2026-12-11', rows), {});
+  assert.equal(lib.parseFF('<html>rate limited</html>', day), null);
+});
+
+test('qué falta buscar: ya salió (con unos minutos de margen), sin resultado y de las últimas 3 semanas', () => {
+  const now = Date.UTC(2026, 11, 10, 13, 40); // 08:40 de Nueva York del 10-dic: el IPC salió hace 10 min
+  const evs = events.all(now);
+  const R = require('../data/resultados.json').items;
+  assert.deepEqual(lib.pending(evs, R, now).map((e) => e.key), ['cpi:2026-12-10']);
+  assert.deepEqual(lib.pending(evs, R, Date.UTC(2026, 11, 10, 13, 33)).map((e) => e.key), []); // salió hace 3 min
+  // Nunca vuelve a buscar los que ya tienen resultado, ni los de hace más de 3 semanas
+  const empty = lib.pending(evs, {}, now).map((e) => e.key);
+  assert.ok(empty.includes('fomc:2026-12-09') && empty.includes('nfp:2026-12-04'));
+  assert.ok(!empty.includes('cpi:2026-11-10'));
+  assert.ok(!empty.some((k) => k.startsWith('opex:')));
+});
+
+test('control antes de guardar: números fuera de rango o textos rotos no se guardan', () => {
+  assert.equal(lib.check('cpi', { mom: 0.3, coreMom: 0.2 }, impact), null);
+  assert.match(lib.check('cpi', { mom: 33 }, impact), /fuera de rango/);
+  assert.match(lib.check('cpi', { mom: 0.3, fcMom: 'x' }, impact), /fuera de rango/);
+  assert.match(lib.check('nfp', { jobs: 50, note: 'roto {x}' }, impact), /texto con errores/);
+  assert.match(lib.check('cpi', {}, impact), /no se puede leer/);
+});
+
+test('el archivo: un resultado por línea, en orden, y se puede volver a leer igual', () => {
+  const data = { about: 'x', updated: 'y', items: { 'fomc:2026-12-09': { note: 'n', lo: 4, hi: 4.25 }, 'cpi:2026-11-10': { mom: 0.4 } } };
+  const t = lib.formatFile(data);
+  const lines = t.split('\n');
+  assert.equal(lines[3], '  "items": {');
+  assert.equal(lines[4], '    "cpi:2026-11-10": {"mom": 0.4},');
+  assert.equal(lines[5], '    "fomc:2026-12-09": {"lo": 4, "hi": 4.25, "note": "n"}');
+  assert.deepEqual(JSON.parse(t).items['fomc:2026-12-09'], { lo: 4, hi: 4.25, note: 'n' });
+  // El archivo real ya está en ese formato (así la tarea automática no reescribe nada sin motivo)
+  const real = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  const evs = events.all(Date.UTC(2026, 11, 9));
+  const ts = new Map(evs.map((e) => [e.key, e.ts]));
+  assert.equal(lib.formatFile(JSON.parse(real), (k) => ts.get(k)), real);
+});
+
+// Una pasada completa con fuentes de mentira: el IPC de noviembre sale el 10-dic
+function fakeFetch(map) {
+  const calls = [];
+  const f = async (url) => {
+    calls.push(url);
+    for (const [re, body] of map) {
+      if (re.test(url)) {
+        if (body === 404) return { ok: false, status: 404, text: async () => '' };
+        return { ok: true, status: 200, text: async () => body };
+      }
+    }
+    return { ok: false, status: 503, text: async () => 'down' };
+  };
+  f.calls = calls;
+  return f;
+}
+
+test('pasada completa: encuentra el IPC, le suma lo esperado, lo guarda y no toca lo demás', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
+  const file = path.join(dir, 'resultados.json');
+  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  fs.writeFileSync(file, orig);
+  const head = monthly('2023-12-01', '2026-11-01', 300, 0.3, { '2026-11-01': 336.0, '2026-10-01': 335.0 });
+  const f = fakeFetch([
+    [/id=CPIAUCSL&/, head],
+    [/id=CPILFESL&/, monthly('2023-12-01', '2026-11-01', 310, 0.25)],
+    [/id=CPIAUCNS&/, monthly('2023-12-01', '2026-11-01', 299, 0.29)],
+    [/id=CPILFENS&/, monthly('2023-12-01', '2026-11-01', 309, 0.26)],
+    [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.2%' }, { title: 'Core CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.3%' }])],
+  ]);
+  const logs = [];
+  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  assert.deepEqual(r.added, ['cpi:2026-12-10']);
+  assert.equal(r.changed, true);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const it = saved.items['cpi:2026-12-10'];
+  assert.equal(it.mom, 0.3);
+  assert.equal(it.fcMom, 0.2);
+  assert.equal(it.fcCoreMom, 0.3);
+  assert.equal(it.auto, true);
+  assert.equal(it.src, 'https://www.bls.gov/news.release/archives/cpi_12102026.htm');
+  assert.equal(saved.updated, '2026-12-10T13:50:00Z');
+  // Lo que ya estaba quedó igual
+  const before = JSON.parse(orig).items;
+  for (const k of Object.keys(before)) assert.deepEqual(saved.items[k], before[k]);
+  assert.match(impact.describe('cpi', it, {}).why, /más alta de lo esperado/);
+  // Segunda pasada: nada que hacer, no pide nada a la red
+  const f2 = fakeFetch([]);
+  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 14, 5), fetch: f2, file, log: () => {}, warn: () => {} });
+  assert.deepEqual(r2.added, []);
+  assert.equal(r2.changed, false);
+  assert.equal(f2.calls.length, 0);
+});
+
+test('pasada completa: si FRED todavía no tiene el mes o no responde, no guarda nada y lo intenta después', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
+  const file = path.join(dir, 'resultados.json');
+  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  fs.writeFileSync(file, orig);
+  const old = monthly('2023-12-01', '2026-10-01', 300, 0.3);
+  const logs = [];
+  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([[/fred/, old]]), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  assert.deepEqual(r.added, []);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no/.test(l)));
+  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([]), file, log: () => {}, warn: () => {} });
+  assert.deepEqual(r2.added, []);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+});
+
+test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de su página', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
+  const file = path.join(dir, 'resultados.json');
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8'));
+  delete data.items['fomc:2026-12-09'];
+  fs.writeFileSync(file, JSON.stringify(data));
+  const f = fakeFetch([
+    [/monetary20261209a\.htm/, ST.hike.replace('4&#8209;1/4 to 4-1/2', '4 to 4-1/4')],
+    [/ff_calendar_thisweek/, JSON.stringify([{ title: 'Federal Funds Rate', country: 'USD', date: '2026-12-09T14:00:00-05:00', forecast: '4.25%' }])],
+  ]);
+  const r = await tool.run({ now: Date.UTC(2026, 11, 9, 19, 5), fetch: f, file, log: () => {}, warn: () => {} });
+  assert.deepEqual(r.added, ['fomc:2026-12-09']);
+  const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['fomc:2026-12-09'];
+  assert.deepEqual([it.lo, it.hi, it.prevLo, it.prevHi, it.fcHi, it.vote], [4, 4.25, 3.75, 4, 4.25, '12 a 0']);
+  assert.equal(it.src, 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm');
+  // Actas: antes de publicarse (404) no hay nada; después, sí
+  delete data.items['minutes:2026-11-18'];
+  fs.writeFileSync(file, JSON.stringify(data));
+  const at = Date.UTC(2026, 10, 18, 19, 5);
+  const r1 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, 404]]), file, log: () => {}, warn: () => {} });
+  assert.deepEqual(r1.added, []);
+  const r2 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3>']]), file, log: () => {}, warn: () => {} });
+  assert.deepEqual(r2.added, ['minutes:2026-11-18']);
+});
+
+test('modo prueba y recálculo: no guardan nada', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
+  const file = path.join(dir, 'resultados.json');
+  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  fs.writeFileSync(file, orig);
+  const head = monthly('2023-12-01', '2026-11-01', 300, 0.3);
+  const f = fakeFetch([[/fred/, head]]);
+  const logs = [];
+  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, dryRun: true, log: (m) => logs.push(m), warn: () => {} });
+  assert.equal(r.changed, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, recompute: ['cpi:2026-11-10'], log: (m) => logs.push(m), warn: () => {} });
+  assert.equal(r2.changed, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.ok(logs.some((l) => /guardado: .*"mom":0\.4/.test(l)));
+});

@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+/* Carga sola en data/resultados.json los resultados de los eventos del calendario (js/events.js) que ya salieron.
+   Lo corre GitHub Actions (.github/workflows/control-cripto-resultados.yml) cada 15 minutos en días hábiles, en el
+   horario en que salen los datos de EE. UU. También se puede correr a mano (Node 18 o más nuevo):
+     node control-cripto/tools/resultados.js                 → busca lo que falta y lo guarda
+     node control-cripto/tools/resultados.js --probar        → solo muestra lo que guardaría
+     node control-cripto/tools/resultados.js --probar --recalcular=cpi:2026-11-10,fomc:2026-12-09
+                                                             → vuelve a calcular esos y los compara con lo guardado
+     node control-cripto/tools/resultados.js --sondear       → muestra qué devuelve cada fuente (para revisar formatos)
+   Fuentes oficiales y gratuitas, sin claves:
+   - FRED (Reserva Federal de St. Louis): republica tal cual los índices de BLS (IPC, IPP, empleo, desempleo, vacantes)
+     y de BEA (PCE, PIB).
+   - Reserva Federal: el comunicado de cada decisión de tasas (rango y votación) y las actas.
+   - Lo que esperaba el mercado: el calendario público de Forex Factory. Si no responde, el resultado se compara con el
+     dato anterior (la app lo dice así).
+   Nunca cambia un resultado que ya está (por ejemplo, los escritos a mano): solo agrega los que faltan. Si una fuente
+   todavía no publicó, vuelve a intentar en la próxima pasada. */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const lib = require('./resultados-lib.js');
+const events = require('../js/events.js');
+const impact = require('../js/impact.js');
+
+const FILE = path.join(__dirname, '..', 'data', 'resultados.json');
+const UA = 'Mozilla/5.0 (compatible; resultados-bot/1.0)';
+const LOOKBACK_DAYS = 21; // después de esto deja de buscar un resultado que nunca apareció
+const PARTIAL_MS = 6 * 3600000; // pasadas 6 h acepta un resultado aunque falte alguna serie
+const GDP_SURE_MS = 4 * 3600000; // 2.ª y 3.ª estimación del PIB: pasadas 4 h acepta el número aunque no haya cambiado
+
+const SERIES = {
+  cpi: { head: 'CPIAUCSL', core: 'CPILFESL', headNsa: 'CPIAUCNS', coreNsa: 'CPILFENS' },
+  ppi: { head: 'PPIFIS', core: 'PPIFDLFE', headNsa: 'PPIFID', coreNsa: 'PPIFDLFENS' },
+  pce: { head: 'PCEPI', core: 'PCEPILFE' },
+  nfp: { pay: 'PAYEMS', un: 'UNRATE' },
+  jolts: { s: 'JTSJOL' },
+  gdp: { s: 'A191RL1Q225SBEA' },
+  fed: { lo: 'DFEDTARL', hi: 'DFEDTARU' },
+};
+const fredUrl = (id, from) => 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=' + encodeURIComponent(id) + (from ? '&cosd=' + from : '');
+const ymd = (d) => d.replace(/-/g, '');
+const URLS = {
+  statement: (d) => 'https://www.federalreserve.gov/newsevents/pressreleases/monetary' + ymd(d) + 'a.htm',
+  minutes: (d) => 'https://www.federalreserve.gov/monetarypolicy/fomcminutes' + ymd(d) + '.htm',
+  ff: 'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
+};
+// El boletín oficial de cada dato (BLS guarda cada boletín con su fecha; BEA, la página del indicador).
+const BLS = { cpi: 'cpi', ppi: 'ppi', nfp: 'empsit', jolts: 'jolts' };
+function srcFor(e) {
+  const d = events.dateIn(e.ts, events.TZ_NY);
+  if (BLS[e.type]) return 'https://www.bls.gov/news.release/archives/' + BLS[e.type] + '_' + d.slice(5, 7) + d.slice(8, 10) + d.slice(0, 4) + '.htm';
+  if (e.type === 'pce') return 'https://www.bea.gov/data/personal-consumption-expenditures-price-index';
+  if (e.type === 'gdp') return 'https://www.bea.gov/data/gdp/gross-domestic-product';
+  if (e.type === 'fomc') return URLS.statement(e.ref);
+  if (e.type === 'minutes') return URLS.minutes(e.ref);
+  return null;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* GET con 2 intentos → { status, text, error } (nunca lanza). */
+async function getText(fetchFn, url) {
+  let last = '';
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetchFn(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+      if (r.status === 404) return { status: 404, text: '' };
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return { status: r.status, text: await r.text() };
+    } catch (err) {
+      last = String((err && err.message) || err);
+      if (i === 0) await sleep(2000);
+    }
+  }
+  return { status: 0, text: '', error: last };
+}
+
+/* Busca lo que falta. o: { now, fetch, dryRun, recompute: [claves], file, log, warn }
+   → { added: [claves], changed, text, report: [líneas] } */
+async function run(opt) {
+  const o = opt || {};
+  const now = isFinite(o.now) ? o.now : Date.now();
+  const fetchFn = o.fetch || globalThis.fetch;
+  const log = o.log || ((m) => console.log(m));
+  const warn = o.warn || ((m) => console.log('::warning::' + m));
+  const file = o.file || FILE;
+  const text = fs.readFileSync(file, 'utf8');
+  const data = JSON.parse(text);
+  data.items = data.items || {};
+  const evs = events.all(now);
+  const byKey = new Map(evs.map((e) => [e.key, e]));
+  const tsOf = (k) => (byKey.has(k) ? byKey.get(k).ts : null);
+  const redo = (o.recompute || []).map((k) => byKey.get(k) || (warn('no está en el calendario: ' + k), null)).filter(Boolean);
+  const todo = redo.length ? redo : lib.pending(evs, data.items, now, { days: LOOKBACK_DAYS });
+  const report = [];
+  const added = [];
+
+  if (!todo.length) log('Nada pendiente: todos los eventos que ya salieron tienen su resultado.');
+  else log('Por buscar: ' + todo.map((e) => e.key).join(', '));
+
+  // Fuentes (cada una se pide una sola vez por pasada)
+  const cache = new Map();
+  const get = (url) => { if (!cache.has(url)) cache.set(url, getText(fetchFn, url)); return cache.get(url); };
+  const from = new Date(now - 3 * 366 * 86400000).toISOString().slice(0, 10);
+  async function fred(id) {
+    const r = await get(fredUrl(id, from));
+    if (r.status !== 200) { warn('FRED ' + id + ': ' + (r.error || 'HTTP ' + r.status)); return null; }
+    const s = lib.parseFredCsv(r.text);
+    if (!s) warn('FRED ' + id + ': no es un CSV (' + r.text.slice(0, 80).replace(/\s+/g, ' ') + ')');
+    return s;
+  }
+  let ffRows;
+  async function ff() {
+    if (ffRows !== undefined) return ffRows;
+    const r = await get(URLS.ff);
+    ffRows = r.status === 200 ? lib.parseFF(r.text, (ts) => events.dateIn(ts, events.TZ_NY)) : null;
+    if (!ffRows) warn('Lo esperado (Forex Factory) no está disponible: ' + (r.error || 'HTTP ' + r.status) + '. Se compara con el dato anterior.');
+    return ffRows;
+  }
+  // El resultado anterior del mismo tipo (para el informe de empleo y la estimación anterior del PIB)
+  const before = (e, ok) => evs.filter((x) => x.type === e.type && x.ts < e.ts && ok(x)).sort((a, b) => b.ts - a.ts)[0];
+
+  async function build(e) {
+    const day = events.dateIn(e.ts, events.TZ_NY);
+    const late = now - e.ts > PARTIAL_MS;
+    let item = null;
+    let why = '';
+    if (e.type === 'cpi' || e.type === 'ppi' || e.type === 'pce') {
+      const s = {};
+      for (const [k, id] of Object.entries(SERIES[e.type])) s[k] = await fred(id);
+      item = s.head ? lib.inflationItem(s, e.ref, late) : null;
+      why = 'el dato de ' + e.ref + ' todavía no está en FRED';
+    } else if (e.type === 'nfp') {
+      const pay = await fred(SERIES.nfp.pay);
+      const un = await fred(SERIES.nfp.un);
+      const pe = before(e, (x) => x.ref === lib.monthDate(e.ref, -1).slice(0, 7));
+      item = pay ? lib.nfpItem(pay, un, e.ref, pe ? data.items[pe.key] : null, late) : null;
+      why = 'el dato de ' + e.ref + ' todavía no está en FRED';
+    } else if (e.type === 'jolts') {
+      const s = await fred(SERIES.jolts.s);
+      item = s ? lib.joltsItem(s, e.ref) : null;
+      why = 'el dato de ' + e.ref + ' todavía no está en FRED';
+    } else if (e.type === 'gdp') {
+      const s = await fred(SERIES.gdp.s);
+      const pe = e.est > 1 ? before(e, (x) => x.ref === e.ref && x.est === e.est - 1) : null;
+      const pi = pe ? data.items[pe.key] : null;
+      item = s ? lib.gdpItem(s, e.ref, e.est, pi && typeof pi.gdp === 'number' ? pi.gdp : null, now - e.ts > GDP_SURE_MS) : null;
+      why = 'FRED todavía no tiene esta estimación del PIB';
+    } else if (e.type === 'fomc') {
+      const r = await get(URLS.statement(e.ref));
+      const p = r.status === 200 ? lib.parseStatement(r.text) : null;
+      if (r.status === 200 && !p) warn('No se entendió el comunicado de la Fed: ' + URLS.statement(e.ref));
+      if (p) {
+        let prev = null;
+        const pe = before(e, () => true);
+        const pi = pe ? data.items[pe.key] : null;
+        if (pi && typeof pi.hi === 'number') prev = { lo: pi.lo, hi: pi.hi };
+        else if (p.action !== 'hold' && !(p.amt > 0)) {
+          // El techo y el piso del rango el día antes de la decisión (FRED)
+          const lo = await fred(SERIES.fed.lo);
+          const hi = await fred(SERIES.fed.hi);
+          const at = (s) => { let v = null; if (s) for (const [d, x] of s) if (d < day && x != null) v = x; return v; };
+          if (at(lo) != null && at(hi) != null) prev = { lo: at(lo), hi: at(hi) };
+        }
+        const fc = lib.forecastsFor('fomc', day, await ff());
+        item = lib.fomcItem(p, prev, fc.fcHi != null ? fc.fcHi : null);
+      }
+      why = r.status === 404 ? 'la Fed todavía no publicó el comunicado' : 'no se pudo leer el comunicado' + (r.error ? ' (' + r.error + ')' : '');
+    } else if (e.type === 'minutes') {
+      const r = await get(URLS.minutes(e.ref));
+      item = r.status === 200 ? lib.minutesItem(r.text, e.ref) : null;
+      why = r.status === 404 ? 'la Fed todavía no publicó las actas' : 'no se pudieron leer las actas' + (r.error ? ' (' + r.error + ')' : '');
+    }
+    if (!item) return { why };
+    if (e.type !== 'fomc' && e.type !== 'minutes') {
+      const fc = lib.forecastsFor(e.type, day, await ff());
+      for (const [k, v] of Object.entries(fc)) {
+        const base = k.slice(2, 3).toLowerCase() + k.slice(3);
+        if (typeof item[base] === 'number') item[k] = v;
+      }
+    }
+    const src = srcFor(e);
+    if (src) item.src = src;
+    item.auto = true;
+    return { item: lib.ordered(item) };
+  }
+
+  for (const e of todo) {
+    let r;
+    try { r = await build(e); } catch (err) { warn(e.key + ': ' + ((err && err.stack) || err)); continue; }
+    if (!r.item) { log('· ' + e.key + ': todavía no — ' + r.why); continue; }
+    const bad = lib.check(e.type, r.item, impact);
+    if (bad) { warn(e.key + ': no se guarda (' + bad + '): ' + JSON.stringify(r.item)); continue; }
+    const d = impact.describe(e.type, r.item, {});
+    const line = e.key + ' → ' + d.lines.join(' ') + ' [' + (d.label || 'sin lectura') + ']';
+    report.push(line);
+    if (redo.length) {
+      log('✓ ' + line);
+      log('  calculado: ' + JSON.stringify(r.item));
+      log('  guardado:  ' + JSON.stringify(data.items[e.key] || null));
+      continue;
+    }
+    log('✓ ' + line);
+    data.items[e.key] = r.item;
+    added.push(e.key);
+  }
+  if (added.length) data.updated = new Date(now).toISOString().replace(/\.\d+Z$/, 'Z');
+  const out = lib.formatFile(data, tsOf);
+  const changed = out !== text;
+  if (changed && !o.dryRun && !redo.length) fs.writeFileSync(file, out);
+  if (changed && (o.dryRun || redo.length)) log('(no se guardó: modo de prueba)');
+  return { added, changed: changed && !o.dryRun && !redo.length, text: out, report };
+}
+
+/* Muestra qué devuelve cada fuente, para revisar formatos desde GitHub (desde la nube de Claude no se puede). */
+async function probe(fetchFn) {
+  const f = fetchFn || globalThis.fetch;
+  const show = (t, n) => String(t).replace(/\r/g, '').split('\n').slice(0, n).join('\n');
+  const tail = (t, n) => String(t).replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
+  const ids = ['CPIAUCSL', 'CPILFESL', 'CPIAUCNS', 'CPILFENS', 'PPIFIS', 'PPIFID', 'PPIFDLFE', 'PPIFDLFENS', 'WPSFD4', 'WPUFD4', 'WPSFD49104', 'WPUFD49104', 'WPSFD49116', 'PPICOR', 'PCEPI', 'PCEPILFE', 'PAYEMS', 'UNRATE', 'JTSJOL', 'A191RL1Q225SBEA', 'DFEDTARU', 'DFEDTARL'];
+  for (const id of ids) {
+    const r = await getText(f, fredUrl(id, '2025-06-01'));
+    console.log('\n=== FRED ' + id + ' → ' + (r.status || r.error));
+    if (r.status === 200) console.log(show(r.text, 2) + '\n…\n' + tail(r.text, 3));
+  }
+  const pages = [
+    ['statement 2026-12-09', URLS.statement('2026-12-09')],
+    ['statement 2026-10-28', URLS.statement('2026-10-28')],
+    ['statement 2025-10-29', URLS.statement('2025-10-29')],
+    ['statement 2025-09-17', URLS.statement('2025-09-17')],
+    ['statement 2025-07-30', URLS.statement('2025-07-30')],
+    ['statement 2023-07-26', URLS.statement('2023-07-26')],
+  ];
+  for (const [name, url] of pages) {
+    const r = await getText(f, url);
+    console.log('\n=== ' + name + ' → ' + (r.status || r.error));
+    if (r.status !== 200) continue;
+    const ps = lib.paragraphs(r.text);
+    for (const p of ps) if (/target range for the federal funds rate|Voting (?:for|against)/i.test(p) && p.length < 1500) console.log('  ¶ ' + p);
+    console.log('  → ' + JSON.stringify(lib.parseStatement(r.text)));
+  }
+  const mn = await getText(f, URLS.minutes('2026-10-28'));
+  console.log('\n=== minutes 2026-10-28 → ' + (mn.status || mn.error));
+  if (mn.status === 200) { console.log('  ' + lib.paragraphs(mn.text).slice(0, 12).join(' | ').slice(0, 900)); console.log('  → ' + JSON.stringify(lib.minutesItem(mn.text, '2026-10-28'))); }
+  for (const url of [URLS.ff, 'https://nfs.faireconomy.media/ff_calendar_nextweek.json']) {
+    const r = await getText(f, url);
+    console.log('\n=== ' + url + ' → ' + (r.status || r.error));
+    if (r.status !== 200) { console.log(show(r.text, 5)); continue; }
+    let a = null;
+    try { a = JSON.parse(r.text); } catch (e) { console.log('no es JSON: ' + show(r.text, 5)); }
+    if (Array.isArray(a)) for (const x of a.filter((v) => v && v.country === 'USD')) console.log('  ' + JSON.stringify(x));
+  }
+}
+
+function args(argv) {
+  const a = { dryRun: false, probe: false, recompute: [] };
+  for (const x of argv) {
+    if (x === '--probar' || x === '--dry-run') a.dryRun = true;
+    else if (x === '--sondear' || x === '--probe') a.probe = true;
+    else if (x.startsWith('--recalcular=')) a.recompute = x.slice(13).split(',').map((k) => k.trim()).filter((k) => /^[a-z]+:\d{4}-\d{2}-\d{2}$/.test(k));
+    else if (x.startsWith('--modo=')) { const m = x.slice(7); if (m === 'probar') a.dryRun = true; if (m === 'sondear') a.probe = true; }
+    else if (x.startsWith('--ahora=')) a.now = Date.parse(x.slice(8));
+  }
+  return a;
+}
+
+async function main() {
+  const a = args(process.argv.slice(2));
+  if (a.probe) { await probe(); return; }
+  const r = await run({ now: a.now, dryRun: a.dryRun, recompute: a.recompute });
+  const gh = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, k + '=' + v + '\n'); };
+  gh('cambio', r.changed ? 'si' : 'no');
+  gh('mensaje', r.added.length ? 'Control Cripto: resultado automático de ' + r.added.join(', ') : 'Control Cripto: ordenar data/resultados.json');
+  if (process.env.GITHUB_STEP_SUMMARY && r.report.length) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, r.report.map((l) => '- ' + l).join('\n') + '\n');
+}
+
+if (require.main === module) {
+  main().catch((err) => { console.error(err); process.exit(1); });
+}
+module.exports = { run, probe, srcFor, SERIES, URLS };

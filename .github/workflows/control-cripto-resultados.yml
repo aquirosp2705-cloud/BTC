@@ -1,0 +1,55 @@
+# Control Cripto: carga sola los resultados de los eventos del calendario (inflación, empleo, decisiones de la Fed…)
+# en control-cripto/data/resultados.json, para que la app muestre qué salió y cómo reaccionó BTC.
+# Usa fuentes oficiales y gratuitas (FRED y la Reserva Federal), sin claves. Ver control-cripto/tools/resultados.js.
+name: "Control Cripto: resultados de eventos"
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "guardar: busca y guarda · probar: solo muestra · sondear: muestra qué devuelve cada fuente"
+        type: choice
+        options: [guardar, probar, sondear]
+        default: guardar
+      recalcular:
+        description: "(solo con probar) claves a recalcular y comparar, p. ej. cpi:2026-11-10,fomc:2026-12-09"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: control-cripto-resultados
+  cancel-in-progress: false
+
+jobs:
+  resultados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buscar resultados nuevos
+        id: buscar
+        env:
+          MODO: ${{ inputs.modo || 'guardar' }}
+          RECALCULAR: ${{ inputs.recalcular || '' }}
+        run: node control-cripto/tools/resultados.js --modo="$MODO" --recalcular="$RECALCULAR"
+
+      - name: Probar la app con los resultados nuevos
+        if: steps.buscar.outputs.cambio == 'si'
+        working-directory: control-cripto
+        run: for f in tests/*.test.js; do node "$f" > /dev/null || { node "$f"; exit 1; }; done
+
+      - name: Guardar
+        if: steps.buscar.outputs.cambio == 'si'
+        env:
+          MENSAJE: ${{ steps.buscar.outputs.mensaje }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add control-cripto/data/resultados.json
+          git commit -m "$MENSAJE"
+          for i in 1 2 3; do git push && exit 0; git pull --rebase; done
+          exit 1

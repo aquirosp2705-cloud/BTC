@@ -771,7 +771,9 @@
         res = (d.lines.length ? '<p class="ev-r"><b>Qué salió:</b> ' + esc(d.lines.join(' ')) + '</p>' : '') +
           (d.why ? '<p class="ev-r ev-why"><b>Para BTC:</b> ' + esc(d.why) + '</p>' : '');
       } else {
-        res = '<p class="ev-r ev-pend">' + (resBusy && !results ? 'Cargando el resultado…' : 'El resultado de este dato todavía no está cargado en la app.') + '</p>';
+        // Los resultados se cargan solos (tools/resultados.js, cada 15 min en GitHub) poco después de que sale el dato.
+        const soon = e.type !== 'opex' && now - e.ts < 12 * 3600000;
+        res = '<p class="ev-r ev-pend">' + (resBusy && !results ? 'Cargando el resultado…' : soon ? 'El resultado aparece aquí solo, normalmente menos de una hora después de que sale el dato.' : 'No hay resultado cargado para este dato.') + '</p>';
       }
       let rxh;
       if (rx) {

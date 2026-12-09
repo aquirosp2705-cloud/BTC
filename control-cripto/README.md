@@ -19,7 +19,8 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 - **Velas japonesas y estudio sencillo**: toca el gráfico de precio (o *Ver velas y estudio*) y eliges cuánto dura cada vela (**15 min, 1 h, 4 h, 1 día o 1 semana**) y, aparte, el **periodo a estudiar** (de 6 horas a 5 años, o *desde una fecha* que eliges en el calendario; se ofrecen los periodos que dan entre 12 y 800 velas). El gráfico muestra volumen, medias móviles de 20 y 50 velas, el **soporte y la resistencia con su nombre y precio** (también en dos recuadros justo debajo del gráfico, con la distancia al precio), tu precio promedio y los patrones de velas marcados (▲ alcista, ▼ bajista). Debajo, un estudio en lenguaje simple del periodo: tendencia (con sus señales), fuerza del movimiento (RSI), soportes y resistencias, volatilidad, medias móviles y patrones recientes. Se actualiza cada minuto y la vela en curso se mueve con el precio en vivo. Es una lectura automática y educativa, no asesoría financiera.
 - **Mapa de liquidaciones de BTC** (pestaña aparte, arriba): mapa de calor de dónde se liquidarían a la fuerza las posiciones apalancadas, **naranja arriba = shorts** y **azul abajo = longs**, para 1 día, 3 días, 1 semana o 2 semanas. Muestra cuánto hay hasta ±5 %, las zonas fuertes más cercanas con su monto y una explicación sencilla. Es una **estimación propia** con datos públicos de futuros (los mapas reales, como el de Coinglass, son de pago); se actualiza sola cada 5 minutos.
 - **Volver siempre a la vista**: el detalle de cada moneda y las velas tienen arriba el botón **‹ Portafolio** y abajo una barra fija que no se va al bajar (**‹ Mi posición** y **‹ Portafolio** en las velas). En el mapa de liquidaciones hay un botón fijo **‹ Mi portafolio**. También funcionan el gesto de volver del iPhone (deslizar desde el borde izquierdo), el botón atrás de Android o del navegador y la tecla Esc.
-- **Próximos eventos del mercado** (debajo del mapa): decisión de tasas de la Fed, inflación (IPC, IPP, PCE), empleo (NFP), vacantes (JOLTS), PIB, actas de la Fed y vencimientos de opciones de BTC, con **fecha y hora de Ecuador**, cuánto falta y por qué importa.
+- **Eventos del mercado** (debajo del mapa): decisión de tasas de la Fed, inflación (IPC, IPP, PCE), empleo (NFP), vacantes (JOLTS), PIB, actas de la Fed y vencimientos de opciones de BTC, con **fecha y hora de Ecuador**, cuánto falta y por qué importa.
+  - **Ya salieron**: los de las últimas semanas, con **qué salió** (por ejemplo, si la Fed subió o bajó la tasa, cuánta inflación o cuántos empleos hubo, comparado con lo esperado o con el dato anterior), **qué suele significar para BTC** y **cómo reaccionó BTC** de verdad a los 15 min, 1 h y 24 h (en vivo mientras no pasa un día).
 - Ventas con **costo promedio** y ganancia realizada, historial de movimientos, **Deshacer**.
 - Exporta a **Excel (CSV)** y respaldo **JSON** (importar/exportar), modo oscuro, ocultar montos (tecla **P**), nueva compra (**N**), nueva orden (**O**), actualizar (**R**).
 - **US$ en Inversión** al lado del valor total: todo el dinero que has puesto (lo invertido en cripto + tu disponible) = valor de hoy + la pérdida.
@@ -64,6 +65,8 @@ Mapa de liquidaciones y calendario:
 
 - Futuros de BTC de [Binance](https://www.binance.com) (`fapi.binance.com`: velas de 1 hora con compras agresivas e interés abierto) y de [Bybit](https://www.bybit.com) (`api.bybit.com`: interés abierto). Con eso la app estima dónde se abrieron posiciones nuevas, con apalancamientos típicos (5x a 100x), y quita las que ya se liquidaron o se cerraron. Detalle en `js/liq.js`.
 - Fechas oficiales de la [Reserva Federal](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm), el [BLS](https://www.bls.gov/schedule/news_release/) y el [BEA](https://www.bea.gov/news/schedule), escritas en `js/events.js` (esas páginas no se pueden leer desde el navegador). Están cargadas hasta diciembre de 2027: hay que agregar 2028 antes; la app avisa 60 días antes de que se acaben.
+- Resultados de los eventos que ya salieron: `data/resultados.json` (cifras oficiales de la Reserva Federal, el BLS y el BEA, con lo que esperaba el mercado cuando se sabe). La clave de cada uno es el tipo y la fecha de Nueva York, por ejemplo `cpi:2026-12-10`; el texto en español y la lectura para BTC los arma `js/impact.js`.
+- Reacción de BTC a cada evento: velas de 5 minutos de BTC/USDT de [Binance](https://www.binance.com) (`data-api.binance.vision`). Las de más de un día quedan guardadas en el aparato y no se vuelven a pedir.
 
 ## Desarrollo
 
@@ -73,10 +76,10 @@ HTML, CSS y JavaScript sin dependencias ni compilación. Para probar en local:
 python3 -m http.server 8000
 ```
 
-Pruebas de los cálculos, del estudio de velas, del mapa de liquidaciones y del calendario:
+Pruebas de los cálculos, del estudio de velas, del mapa de liquidaciones, del calendario y de los resultados (una por archivo):
 
 ```bash
-node --test tests/
+for f in tests/*.test.js; do node "$f"; done
 ```
 
 > Herramienta de seguimiento, no es recomendación de inversión.

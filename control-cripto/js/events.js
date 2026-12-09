@@ -110,12 +110,22 @@
     return Date.UTC(y, m, d.getUTCDate() - back);
   }
 
-  /* Todos los eventos conocidos, en orden. Cada uno: { id, type, ts (UTC ms), name, short, sub, imp, what, src, extra } */
+  /* Fecha (AAAA-MM-DD) en una zona horaria. */
+  const DK = {};
+  function dateIn(ts, tz) {
+    const f = DK[tz] || (DK[tz] = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }));
+    const p = {};
+    for (const x of f.formatToParts(ts)) p[x.type] = x.value;
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+
+  /* Todos los eventos conocidos, en orden. Cada uno: { id, key, type, ts (UTC ms), name, short, sub, imp, what, src, extra }
+     key = tipo + fecha de Nueva York (p. ej. «cpi:2026-12-10»): con ella se buscan sus resultados en data/resultados.json. */
   function all(now) {
     const ev = [];
     const add = (type, ts, sub, o) => {
       const T = TYPES[type];
-      ev.push(Object.assign({ id: type + '-' + ts, type, ts, name: T.name, short: T.short, sub: sub || '', imp: T.imp, what: T.what, src: SRC[T.src] }, o || {}));
+      ev.push(Object.assign({ id: type + '-' + ts, key: type + ':' + dateIn(ts, TZ_NY), type, ts, name: T.name, short: T.short, sub: sub || '', imp: T.imp, what: T.what, src: SRC[T.src] }, o || {}));
     };
     for (const [d, sep] of FOMC) {
       add('fomc', ny(d, '14:00'), sep ? 'Con proyecciones económicas de la Fed' : '', { extra: { label: 'Conferencia de prensa', ts: ny(d, '14:30') } });
@@ -132,11 +142,11 @@
       const [y, n] = q.split('-');
       add('gdp', ny(d, '08:30'), QN[+n] + ' trimestre ' + y + ', ' + EST[e], { imp: e === 1 ? 2 : 1 });
     }
-    // Vencimientos de opciones de BTC: último viernes de cada mes, 08:00 UTC (12 meses desde hoy).
+    // Vencimientos de opciones de BTC: último viernes de cada mes, 08:00 UTC (de 2 meses atrás a 12 meses adelante).
     const base = new Date(isFinite(now) ? now : Date.now());
-    for (let k = 0; k < 13; k++) {
+    for (let k = -2; k < 13; k++) {
       const y = base.getUTCFullYear() + Math.floor((base.getUTCMonth() + k) / 12);
-      const m = (base.getUTCMonth() + k) % 12;
+      const m = (((base.getUTCMonth() + k) % 12) + 12) % 12;
       const q = m % 3 === 2;
       add('opex', lastFriday(y, m) + 8 * 3600000, q ? 'Vencimiento trimestral (el más grande)' : 'Vencimiento mensual', q ? { imp: 2, short: 'Vencen opciones BTC (trimestral)' } : null);
     }
@@ -153,6 +163,14 @@
     return all(now).filter((e) => e.ts >= from && e.ts <= to && e.imp >= minImp);
   }
 
+  /* Lo que ya salió en los últimos `days` días (por defecto 45), lo más reciente primero. */
+  function recent(now, opt) {
+    const o = opt || {};
+    const from = now - (o.days || 45) * DAY;
+    const minImp = o.minImp || 1;
+    return all(now).filter((e) => e.ts <= now && e.ts >= from && e.imp >= minImp).sort((a, b) => b.ts - a.ts || b.imp - a.imp);
+  }
+
   /* ---------- Formato en hora de Ecuador ---------- */
   const FMT = {};
   const ec = (k, opts) => FMT[k] || (FMT[k] = new Intl.DateTimeFormat('es-EC', Object.assign({ timeZone: TZ_EC }, opts)));
@@ -164,6 +182,7 @@
     const long = cap(ec('d', { weekday: 'long', day: 'numeric', month: 'long' }).format(ts));
     if (k === dayKey(now)) return { k, rel: 'Hoy', long };
     if (k === dayKey(now + DAY)) return { k, rel: 'Mañana', long };
+    if (k === dayKey(now - DAY)) return { k, rel: 'Ayer', long };
     return { k, rel: '', long };
   }
   /* "en 3 h 20 min", "en 2 días", "hace 15 min" */
@@ -181,5 +200,5 @@
   /* Diferencia de Ecuador con Nueva York ese día: 0 (invierno de EE. UU.) o −1 h (verano de EE. UU.). */
   const nyAhead = (ts) => (tzOffset(ts, TZ_NY) - tzOffset(ts, TZ_EC)) / 3600000;
 
-  return { TZ_NY, TZ_EC, REVIEWED, COVERS_UNTIL, TYPES, SRC, zonedToUtc, tzOffset, lastFriday, all, upcoming, time, dayKey, dayLabel, until, nyAhead };
+  return { TZ_NY, TZ_EC, REVIEWED, COVERS_UNTIL, TYPES, SRC, zonedToUtc, tzOffset, lastFriday, dateIn, all, upcoming, recent, time, dayKey, dayLabel, until, nyAhead };
 });

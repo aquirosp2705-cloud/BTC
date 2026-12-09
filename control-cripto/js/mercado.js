@@ -1,11 +1,14 @@
 /* Pestaña «Mapa de liquidaciones»: mapa de calor ESTIMADO de liquidaciones de BTC (shorts arriba, longs abajo)
    con su explicación, y debajo el calendario de próximos eventos del mercado en hora de Ecuador.
    Se monta sola (agrega las pestañas y la sección a la página) y no toca los datos del portafolio.
-   Datos: futuros de Binance (fapi) y Bybit, públicos y sin clave. Cálculo en js/liq.js; calendario en js/events.js. */
+   Datos: futuros de Binance (fapi) y Bybit, públicos y sin clave. Cálculo en js/liq.js; calendario en js/events.js.
+   Eventos que ya salieron: su resultado viene de data/resultados.json (esta misma carpeta) y la reacción de BTC se
+   calcula con velas de 5 min de Binance (js/impact.js). */
 (function (CC) {
   'use strict';
   const { fmt, charts, liq, events } = CC;
   if (!fmt || !charts || !liq || !events) return;
+  const impact = CC.impact || null;
   const esc = charts.esc;
   const isNum = fmt.isNum;
   const $ = (s, r) => (r || document).querySelector(s);
@@ -125,7 +128,7 @@
     '</section>' +
     '<section class="card ev-card" aria-labelledby="ev-title">' +
       '<div class="card-h">' +
-        '<h2 id="ev-title">Próximos eventos del mercado</h2>' +
+        '<h2 id="ev-title">Eventos del mercado</h2>' +
         '<span class="sub">Fecha y hora de Ecuador</span>' +
         '<span class="grow"></span>' +
         '<div class="seg" id="ev-filter" role="group" aria-label="Qué eventos mostrar">' +
@@ -134,6 +137,8 @@
       '</div>' +
       '<div class="card-b">' +
         '<div id="ev-next"></div>' +
+        '<div id="ev-done"></div>' +
+        '<h3 class="ev-sec">Próximos</h3>' +
         '<div id="ev-list"></div>' +
         '<div class="ev-more"><button type="button" class="btn sm" id="ev-more"></button></div>' +
         '<p class="ev-foot" id="ev-foot"></p>' +
@@ -667,15 +672,142 @@
   fig.addEventListener('blur', () => { cursor = null; hideTip(); });
 
   /* ---------- Calendario de eventos ---------- */
-  const evState = { more: false };
+  const evState = { more: false, doneMore: false };
   const impTxt = ['', 'Baja', 'Media', 'Alta'];
   const impBadge = (n) => '<span class="imp imp-' + n + '" title="Importancia ' + impTxt[n].toLowerCase() + '"><i></i><i></i><i></i><em>' + impTxt[n] + '</em></span>';
+  /* ---------- Ya salieron: qué resultado dio y cómo reaccionó BTC ---------- */
+  const RES_URL = 'data/resultados.json';
+  const RES_KEY = 'cc:ev-res:v1';
+  const RX_KEY = 'cc:ev-rx:v1';
+  const SPOT = ['https://data-api.binance.vision', 'https://api.binance.com'];
+  const DONE_DAYS = 45;
+  const DONE_FIRST = 4;
+  const readLS = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } };
+  let results = readLS(RES_KEY, null);
+  let resAt = 0;
+  let resBusy = false;
+  const rxDone = readLS(RX_KEY, {}); // reacciones ya completas (24 h): no se vuelven a pedir
+  const rxMem = {};
+  const active = () => isLiq() && !document.hidden;
+  let rT = 0;
+  const later = () => { clearTimeout(rT); rT = setTimeout(renderEvents, 60); };
+
+  async function loadResults() {
+    if (resBusy) return;
+    resBusy = true;
+    resAt = Date.now();
+    try {
+      const r = await fetch(RES_URL, { cache: 'no-cache' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j && j.items && typeof j.items === 'object') {
+        results = j;
+        try { localStorage.setItem(RES_KEY, JSON.stringify(j)); } catch (e) { /* sin espacio */ }
+      }
+    } catch (e) { /* sin conexión: queda el último que se bajó */ } finally {
+      resBusy = false;
+      later();
+    }
+  }
+  async function spotKlines(ts) {
+    const q = '/api/v3/klines?symbol=BTCUSDT&interval=5m&startTime=' + (ts - 5 * 60000) + '&limit=300';
+    let last;
+    for (const b of SPOT) {
+      try { return await getJSON(b + q, 15000); } catch (e) { last = e; }
+    }
+    throw last;
+  }
+  function saveRx() {
+    const ks = Object.keys(rxDone).sort((a, b) => (rxDone[b].ts || 0) - (rxDone[a].ts || 0));
+    for (const k of ks.slice(80)) delete rxDone[k];
+    try { localStorage.setItem(RX_KEY, JSON.stringify(rxDone)); } catch (e) { /* sin espacio */ }
+  }
+  async function loadRx(e, m) {
+    m.busy = true;
+    try {
+      const k = await spotKlines(e.ts);
+      const now = Date.now();
+      const rx = impact.reaction(k, e.ts, now);
+      m.rx = rx;
+      m.err = !rx && now - e.ts > 15 * 60000; // recién salido: la primera vela puede tardar un momento
+      // Completa (o ya pasó más de un día y no va a mejorar): se guarda y no se vuelve a pedir
+      if (rx && (rx.done || now - e.ts > 25 * HOUR)) { rxDone[e.key] = rx; saveRx(); }
+    } catch (err) { m.err = true; } finally {
+      m.at = Date.now();
+      m.busy = false;
+      later();
+    }
+  }
+  // Reacción de BTC a un evento: la guardada si ya está completa; si no, la pide (cada 1 min el primer día).
+  function rxOf(e, now) {
+    const done = rxDone[e.key];
+    if (done && done.ts === e.ts) return done;
+    const m = rxMem[e.key] || (rxMem[e.key] = { at: 0, busy: false, rx: null, err: false });
+    const wait = now - e.ts < 26 * HOUR ? 60000 : 10 * 60000;
+    if (active() && !m.busy && now - m.at > wait) loadRx(e, m);
+    return m.rx;
+  }
+  const pct1 = (p) => { const r = Math.round(p * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + nf(1, 1).format(Math.abs(r)) + ' %'; };
+  const rxChip = (label, p, cls) => '<span class="rx ' + (Math.round(p * 10) > 0 ? 'up' : Math.round(p * 10) < 0 ? 'down' : 'flat') + (cls ? ' ' + cls : '') + '">' + esc(label) + ' <b>' + pct1(p) + '</b></span>';
+  const BIAS_ICON = { pos: '▲', neg: '▼', mixed: '◆', neutral: '●' };
+  const shortDay = (ts) => dtf('sd', { day: 'numeric', month: 'short', timeZone: events.TZ_EC }).format(ts).replace(/\./g, '');
+
+  function renderDone(now, minImp) {
+    const box = $('#ev-done');
+    if (!impact) { box.innerHTML = ''; return; }
+    if (active() && Date.now() - resAt > 5 * 60000) loadResults();
+    const all = events.recent(now, { days: DONE_DAYS, minImp });
+    if (!all.length) { box.innerHTML = ''; return; }
+    const list = evState.doneMore ? all : all.slice(0, DONE_FIRST);
+    const opt = { nf: (x, d) => nf(d, d).format(x) };
+    let h = '<h3 class="ev-sec">Ya salieron <small>qué resultado dio y cómo reaccionó BTC</small></h3><ul class="ev-list ev-done">';
+    for (const e of list) {
+      const item = results && results.items ? results.items[e.key] : null;
+      const d = impact.describe(e.type, item, opt);
+      const rx = rxOf(e, now);
+      const dl = events.dayLabel(e.ts, now);
+      let res;
+      if (d) {
+        res = (d.lines.length ? '<p class="ev-r"><b>Qué salió:</b> ' + esc(d.lines.join(' ')) + '</p>' : '') +
+          (d.why ? '<p class="ev-r ev-why"><b>Para BTC:</b> ' + esc(d.why) + '</p>' : '');
+      } else {
+        res = '<p class="ev-r ev-pend">' + (resBusy && !results ? 'Cargando el resultado…' : 'El resultado de este dato todavía no está cargado en la app.') + '</p>';
+      }
+      let rxh;
+      if (rx) {
+        const chips = rx.at.filter((a) => a.pct != null).map((a) => rxChip(a.label, a.pct)).join('');
+        const live = rx.live ? rxChip('Ahora (' + events.until(e.ts, now).replace(/^hace /, '') + ')', rx.live.pct, 'live') : '';
+        rxh = '<div class="ev-rx"><span class="rx-l">BTC desde ' + px(rx.base) + ':</span>' + chips + live + '</div>';
+        const v = impact.verdict(d ? d.bias : null, rx, opt);
+        if (v) rxh += '<p class="ev-r ev-verdict">' + esc(v) + '</p>';
+      } else {
+        const m = rxMem[e.key];
+        rxh = '<div class="ev-rx"><span class="rx-l">' + (m && m.err ? 'No se pudo leer el precio de BTC de ese momento; reintento en un rato.' : 'Leyendo cómo reaccionó BTC…') + '</span></div>';
+      }
+      const tag = d && d.bias ? '<span class="bias b-' + d.bias + '"><i aria-hidden="true">' + BIAS_ICON[d.bias] + '</i>' + esc(d.label) + '</span>' : '';
+      h += '<li class="ev done" data-imp="' + e.imp + '" data-id="' + esc(e.id) + '">' +
+        '<div class="ev-time"><b>' + events.time(e.ts) + '</b><small>' + esc(dl.rel || shortDay(e.ts)) + '</small></div>' +
+        '<div class="ev-body"><div class="ev-t"><span class="ev-name">' + esc(e.name) + '</span>' + impBadge(e.imp) + tag + '</div>' +
+        '<div class="ev-sub">' + esc([dl.long, events.until(e.ts, now), e.sub].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="ev-res">' + res + rxh + '</div>' +
+        '<details class="ev-what"><summary>¿Por qué importa?</summary><p>' + esc(e.what) + '</p>' +
+        '<p class="ev-src">Fuente: <a href="' + esc(e.src.url) + '" target="_blank" rel="noopener">' + esc(e.src.name) + '</a>' +
+        (d && d.src ? ' · <a href="' + esc(d.src) + '" target="_blank" rel="noopener">ver el dato oficial</a>' : '') + '</p></details></div></li>';
+    }
+    h += '</ul><p class="ev-note">Lo de los primeros 15 min y la primera hora es lo que más se debe al dato; a las 24 h ya pesan muchas otras noticias. El precio de BTC es el de Binance (BTC/USDT).</p>';
+    if (all.length > DONE_FIRST) h += '<div class="ev-more"><button type="button" class="btn sm" id="ev-done-more">' + (evState.doneMore ? 'Ver solo los últimos' : 'Ver más resultados (' + all.length + ')') + '</button></div>';
+    const open = new Set($$('.ev details[open]', box).map((x) => x.closest('.ev').dataset.id));
+    box.innerHTML = h;
+    if (open.size) $$('.ev', box).forEach((li) => { if (open.has(li.dataset.id)) { const x = $('details', li); if (x) x.open = true; } });
+  }
+
   function renderEvents() {
     const now = Date.now();
     const minImp = prefs.evAll ? 1 : 2;
     $$('#ev-filter [data-imp]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.imp === minImp)));
     const days = evState.more ? 400 : 35;
-    const list = events.upcoming(now, { days, minImp });
+    const list = events.upcoming(now, { days, minImp, keepPastMs: 0 });
+    renderDone(now, minImp);
     // Lo próximo importante (alta)
     const next = events.upcoming(now, { days: 400, minImp: 3, keepPastMs: 0 })[0];
     const nx = $('#ev-next');
@@ -725,6 +857,7 @@
     renderEvents();
   });
   $('#ev-more').addEventListener('click', () => { evState.more = !evState.more; renderEvents(); });
+  $('#ev-done').addEventListener('click', (e) => { if (e.target.closest('#ev-done-more')) { evState.doneMore = !evState.doneMore; renderEvents(); } });
 
   /* ---------- Controles y actualización ---------- */
   function renderPer() { $$('#lq-per [data-per]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.per === period().id))); }

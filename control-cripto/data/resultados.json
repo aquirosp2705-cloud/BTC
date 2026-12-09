@@ -1,0 +1,15 @@
+{
+  "about": "Resultados de los eventos del calendario (js/events.js) que ya salieron. Clave: tipo:fecha de Nueva York. Números en % (0.4 = 0,4 %), empleos en miles, vacantes en millones. fc* = lo esperado, prev* = el dato anterior. note = una línea más; bias/why corrigen la lectura automática; src = el dato oficial.",
+  "updated": "2026-12-09T19:45:00Z",
+  "items": {
+    "fomc:2026-12-09": {
+      "lo": 4.0, "hi": 4.25, "prevLo": 3.75, "prevHi": 4.0, "vote": "12 a 0",
+      "src": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
+    },
+    "nfp:2026-12-04": {
+      "jobs": -6, "fcJobs": 80, "unemp": 4.0, "fcUnemp": 4.2, "prevUnemp": 4.1,
+      "note": "Además, septiembre y octubre se corrigieron a la baja: 78 mil empleos menos entre los dos.",
+      "src": "https://www.bls.gov/news.release/empsit.nr0.htm"
+    }
+  }
+}

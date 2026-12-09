@@ -149,6 +149,33 @@ body[data-view="liq"] footer { padding-bottom: calc(90px + env(safe-area-inset-b
 .imp em { font-style: normal; margin-left: 4px; }
 .imp-1 i:nth-child(1), .imp-2 i:nth-child(-n+2), .imp-3 i { background: var(--accent); }
 .ev-more { margin-top: 12px; }
+/* Ya salieron: qué resultado dio y cómo reaccionó BTC */
+.ev-sec { font-size: 15px; font-weight: 750; margin: 18px 0 8px; display: flex; gap: 2px 10px; align-items: baseline; flex-wrap: wrap; }
+.ev-sec small { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.ev-done .ev-name { font-weight: 700; }
+.ev-res { display: grid; gap: 6px; margin: 6px 0 2px; padding: 9px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+.ev-r { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.ev-r b { font-weight: 700; }
+.ev-why { color: var(--ink-2); }
+.ev-why b { color: var(--ink); }
+.ev-pend { color: var(--ink-2); font-style: italic; }
+.ev-verdict { font-weight: 650; }
+.ev-rx { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.rx-l { font-weight: 650; color: var(--ink-2); margin-right: 2px; }
+.rx { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 9px; border-radius: 999px; font-weight: 600; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx b { font-weight: 750; color: var(--ink); }
+.rx.up { background: var(--up-soft); border-color: transparent; }
+.rx.up b { color: var(--up); }
+.rx.down { background: var(--down-soft); border-color: transparent; }
+.rx.down b { color: var(--down); }
+.rx.live { border: 1px dashed var(--line-2); }
+.bias { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); }
+.bias i { font-style: normal; font-size: 10px; line-height: 1; }
+.b-neg i { color: var(--down); }
+.b-pos i { color: var(--up); }
+.b-mixed i { color: var(--warn); }
+.b-neutral i { color: var(--ink-2); }
+.ev-note { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .ev-foot { margin-top: 12px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
 .ev-foot a { color: var(--accent); }
 
@@ -173,6 +200,7 @@ body[data-view="liq"] footer { padding-bottom: calc(90px + env(safe-area-inset-b
   .ev { gap: 10px; padding: 10px; }
   .ev-time { width: 62px; }
   .ev-time b { font-size: 16.5px; }
+  .ev-res { padding: 8px 9px; }
   #lq-per { width: 100%; }
   #lq-per button { flex: 1 1 0; padding: 6px 4px; }
 }

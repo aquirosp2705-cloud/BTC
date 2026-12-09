@@ -81,3 +81,26 @@ test('textos de día y cuenta regresiva', () => {
   assert.equal(ev.nyAhead(Date.UTC(2027, 5, 1)), 1);
   assert.equal(ev.nyAhead(Date.UTC(2027, 0, 1)), 0);
 });
+
+test('cada evento tiene una clave estable: tipo y fecha de Nueva York', () => {
+  const all = ev.all(Date.UTC(2026, 11, 9));
+  assert.equal(find(all, 'cpi', '2026-12-10').key, 'cpi:2026-12-10');
+  assert.equal(find(all, 'fomc', '2026-12-09').key, 'fomc:2026-12-09');
+  assert.equal(find(all, 'opex', '2026-12-25').key, 'opex:2026-12-25');
+  const keys = all.map((e) => e.key);
+  assert.equal(new Set(keys).size, keys.length, 'sin claves repetidas');
+});
+
+test('ya salieron: lo más reciente primero, solo lo pasado y con filtro de importancia', () => {
+  const now = Date.UTC(2026, 11, 9, 19, 40); // 40 min después de la Fed
+  const done = ev.recent(now, { days: 45 });
+  assert.equal(done[0].key, 'fomc:2026-12-09');
+  assert.ok(done.some((e) => e.key === 'nfp:2026-12-04'));
+  assert.ok(done.some((e) => e.key === 'opex:2026-11-27'), 'el vencimiento del mes pasado');
+  assert.ok(done.every((e) => e.ts <= now && e.ts >= now - 45 * 86400000));
+  for (let i = 1; i < done.length; i++) assert.ok(done[i].ts <= done[i - 1].ts);
+  assert.ok(ev.recent(now, { days: 45, minImp: 2 }).every((e) => e.imp >= 2));
+  assert.ok(!ev.recent(Date.UTC(2026, 11, 9, 18, 59), { days: 1 }).some((e) => e.type === 'fomc'), 'antes de las 14:00 la Fed todavía no sale');
+  assert.equal(ev.dayLabel(Date.UTC(2026, 11, 8, 19, 0), now).rel, 'Ayer');
+});
+

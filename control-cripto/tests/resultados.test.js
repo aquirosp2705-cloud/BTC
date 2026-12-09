@@ -373,15 +373,21 @@ test('pasada completa: si FRED no entrega una de las series, no guarda a medias;
   const logs = [];
   const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch(noCore), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
   assert.deepEqual(r.added, []);
-  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.deepEqual(r.seen, ['cpi:2026-12-10']); // el dato ya salió: se anota cuándo se vio, nada más
+  const mid = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(mid.visto, { 'cpi:2026-12-10': '2026-12-10T13:50:00Z' });
+  assert.deepEqual(mid.items, JSON.parse(orig).items);
   assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no — FRED no respondió \(CPILFESL\)/.test(l)), logs.join('\n'));
-  // Si a la pasada siguiente responde, se guarda completo
+  // Si a la pasada siguiente responde, se guarda completo (y se borra de «visto»)
   const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: fakeFetch(CPI_OK.concat([FF_CPI])), file, ...quiet });
   assert.deepEqual(r2.added, ['cpi:2026-12-10']);
-  const full = JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'];
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.visto, undefined);
+  const full = saved.items['cpi:2026-12-10'];
   assert.equal(typeof full.coreMom, 'number');
   assert.equal(full.fcCoreMom, 0.3);
-  // Si en 6 h nunca respondió, se guarda lo que hay (sin la subyacente del mes)
+  // Si en 6 h nunca respondió, se guarda lo que hay (sin la subyacente del mes). Forex Factory lo lista el día previsto:
+  // las 6 h se cuentan desde la hora prevista, aunque el buscador lo vea recién ahora.
   const file2 = copyFixture();
   const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 19, 50), fetch: fakeFetch(noCore), file: file2, ...quiet });
   assert.deepEqual(r3.added, ['cpi:2026-12-10']);
@@ -398,21 +404,24 @@ test('pasada completa: si Forex Factory no responde, espera hasta 2 h; después 
   const logs = [];
   const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch(CPI_OK), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
   assert.deepEqual(r.added, []);
-  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.deepEqual(r.seen, ['cpi:2026-12-10']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).items, JSON.parse(orig).items);
   assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no — Forex Factory no respondió/.test(l)), logs.join('\n'));
   // Responde en la pasada siguiente: se guarda con lo esperado
   const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: fakeFetch(CPI_OK.concat([FF_CPI])), file, ...quiet });
   assert.deepEqual(r2.added, ['cpi:2026-12-10']);
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'].fcMom, 0.2);
-  // Una página de «Request Denied» tampoco sirve; pasadas 2 h se guarda sin lo esperado
+  // Una página de «Request Denied» tampoco sirve; pasadas 2 h desde que se vio el dato se guarda sin lo esperado
   const file2 = copyFixture();
   const denied = CPI_OK.concat([[/ff_calendar_thisweek/, '<html>Request Denied</html>']]);
+  assert.deepEqual((await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 35), fetch: fakeFetch(denied), file: file2, ...quiet })).added, []);
   assert.deepEqual((await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 15, 20), fetch: fakeFetch(denied), file: file2, ...quiet })).added, []);
   const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 15, 35), fetch: fakeFetch(denied), file: file2, ...quiet });
   assert.deepEqual(r3.added, ['cpi:2026-12-10']);
   const it = JSON.parse(fs.readFileSync(file2, 'utf8')).items['cpi:2026-12-10'];
   assert.equal(it.mom, 0.3);
   assert.equal(it.fcMom, undefined);
+  assert.equal(it.late, undefined); // se vio a tiempo: la reacción se mide desde la hora prevista
 });
 
 test('pasada completa: 3.ª estimación del PIB igual a la 2.ª: solo se guarda cuando el PCE del mismo boletín ya está en FRED', async () => {
@@ -420,20 +429,38 @@ test('pasada completa: 3.ª estimación del PIB igual a la 2.ª: solo se guarda 
   const gdp = [/id=A191RL1Q225SBEA&/, 'observation_date,A191RL1Q225SBEA\n2026-04-01,2.2\n2026-07-01,4.3\n']; // igual que la 2.ª (4,3)
   const pceOld = [[/id=PCEPI&/, monthly('2023-12-01', '2026-10-01', 120, 0.2)], [/id=PCEPILFE&/, monthly('2023-12-01', '2026-10-01', 121, 0.2)]];
   const pceNew = [[/id=PCEPI&/, monthly('2023-12-01', '2026-11-01', 120, 0.2)], [/id=PCEPILFE&/, monthly('2023-12-01', '2026-11-01', 121, 0.2)]];
-  const ffEmpty = [/ff_calendar_thisweek/, '[]'];
+  const ffRow = (title, date, forecast) => ({ title, country: 'USD', date, forecast });
+  const ffDay = [/ff_calendar_thisweek/, JSON.stringify([ffRow('Final GDP q/q', '2026-12-23T08:30:00-05:00', '4.2%'), ffRow('Core PCE Price Index m/m', '2026-12-23T08:30:00-05:00', '0.2%')])];
   // Pasadas más de 4 h, pero BEA no publicó (el PCE de noviembre no está): el 4,3 sigue siendo la 2.ª estimación
-  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 5), fetch: fakeFetch([gdp, ffEmpty, ...pceOld]), file, ...quiet });
+  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 5), fetch: fakeFetch([gdp, ffDay, ...pceOld]), file, ...quiet });
   assert.ok(!r1.added.includes('gdp:2026-12-23'));
   // Con el PCE de noviembre en FRED, BEA ya publicó: la 3.ª estimación quedó igual
-  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffEmpty, ...pceNew]), file, ...quiet });
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffDay, ...pceNew]), file, ...quiet });
   assert.ok(r2.added.includes('gdp:2026-12-23') && r2.added.includes('pce:2026-12-23'), r2.added.join(','));
   const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['gdp:2026-12-23'];
   assert.deepEqual([it.gdp, it.prevEstGdp], [4.3, 4.3]);
   assert.match(it.note, /tercera estimación .* la segunda había dado \{4\.3\} %/);
   // Antes de las 4 h no se acepta un número igual aunque el PCE ya esté
   const file2 = copyFixture();
-  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 14, 5), fetch: fakeFetch([gdp, ffEmpty, ...pceNew]), file: file2, ...quiet });
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 14, 5), fetch: fakeFetch([gdp, ffDay, ...pceNew]), file: file2, ...quiet });
   assert.ok(!r3.added.includes('gdp:2026-12-23') && r3.added.includes('pce:2026-12-23'), r3.added.join(','));
+  // A BEA le movieron el PIB al día siguiente (el PCE salió el 23): el 4,3 del 23 no es la 3.ª estimación
+  const file3 = copyFixture();
+  const ffMoved = [/ff_calendar_thisweek/, JSON.stringify([ffRow('Core PCE Price Index m/m', '2026-12-23T08:30:00-05:00', '0.2%'), ffRow('Final GDP q/q', '2026-12-24T08:30:00-05:00', '4.2%')])];
+  const r4 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffMoved, ...pceNew]), file: file3, ...quiet });
+  assert.deepEqual(r4.added, ['pce:2026-12-23']);
+  // El 24 sale de verdad (4,1): se guarda con la hora en que salió
+  const gdp24 = [/id=A191RL1Q225SBEA&/, 'observation_date,A191RL1Q225SBEA\n2026-04-01,2.2\n2026-07-01,4.1\n'];
+  const r5 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 24, 13, 35), fetch: fakeFetch([gdp24, ffMoved]), file: file3, ...quiet });
+  assert.deepEqual(r5.added, ['gdp:2026-12-23']);
+  const g = JSON.parse(fs.readFileSync(file3, 'utf8')).items['gdp:2026-12-23'];
+  assert.deepEqual([g.gdp, g.prevEstGdp, g.fcGdp, g.at], [4.1, 4.3, 4.2, '2026-12-24T13:30:00Z']);
+  assert.match(g.note, /Salió con retraso: el 24 de diciembre\.$/);
+  // Forex Factory lista el PCE del 23 pero ningún PIB esta semana: tampoco se acepta el número igual
+  const file4 = copyFixture();
+  const ffNoGdp = [/ff_calendar_thisweek/, JSON.stringify([ffRow('Core PCE Price Index m/m', '2026-12-23T08:30:00-05:00', '0.2%')])];
+  const r6 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffNoGdp, ...pceNew]), file: file4, ...quiet });
+  assert.deepEqual(r6.added, ['pce:2026-12-23']);
 });
 
 test('pasada completa: la Fed sube sin decir cuánto y no se sabe la tasa de antes → espera; con FRED, la toma de ahí', async () => {
@@ -478,7 +505,7 @@ test('pasada completa: si el dato salió otro día (cierre del gobierno), se usa
   assert.equal(lt.late, true);
   assert.equal(lt.at, undefined);
   assert.equal(lt.src, undefined); // el boletín de BLS lleva la fecha real, que no se sabe
-  assert.match(lt.note, /Se cargó 8 días después de la fecha prevista: puede que haya salido con retraso\.$/);
+  assert.match(lt.note, /Apareció 8 días después de la fecha prevista: puede que haya salido con retraso\.$/);
   assert.equal(lib.check('cpi', lt, impact), null);
   // Salió el día previsto (Forex Factory lo lista ese día) aunque se cargó tarde: nada que marcar
   const file3 = copyFixture();
@@ -518,8 +545,87 @@ test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de
   const at = Date.UTC(2026, 10, 18, 19, 5);
   const r1 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([[/fomcminutes20261028/, 404]]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r1.added, []);
-  const r2 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>']]), file, log: () => {}, warn: () => {} });
-  assert.deepEqual(r2.added, ['minutes:2026-11-18']);
+  const page = [/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>'];
+  const ffMin = (date) => [/ff_calendar_thisweek/, JSON.stringify([{ title: 'FOMC Meeting Minutes', country: 'USD', date, forecast: '' }])];
+  // Forex Factory no responde: se espera (dice qué día salieron)
+  const r2 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([page]), file, ...quiet });
+  assert.deepEqual([r2.added, r2.seen], [[], ['minutes:2026-11-18']]);
+  const r3 = await tool.run({ retryMs: 0, now: at + 15 * 60000, fetch: fakeFetch([page, ffMin('2026-11-18T14:00:00-05:00')]), file, ...quiet });
+  assert.deepEqual(r3.added, ['minutes:2026-11-18']);
+  const mi = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(mi.items['minutes:2026-11-18'].at, undefined);
+  assert.equal(mi.visto, undefined);
+  // Si las publicaron un día antes, la reacción se mide desde entonces
+  fs.writeFileSync(file, JSON.stringify(data));
+  const r4 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([page, ffMin('2026-11-17T14:00:00-05:00')]), file, ...quiet });
+  assert.deepEqual(r4.added, ['minutes:2026-11-18']);
+  const early = JSON.parse(fs.readFileSync(file, 'utf8')).items['minutes:2026-11-18'];
+  assert.equal(early.at, '2026-11-17T19:00:00Z');
+  assert.match(early.note, /Salió antes de lo previsto: el 17 de noviembre\.$/);
+});
+
+test('pasada completa: un dato que sale días después espera a estar completo y a lo esperado, como uno a tiempo', async () => {
+  // El IPC previsto para el 10-dic sale el viernes 18. A las 13:35 FRED todavía no tiene las series sin ajustar.
+  const ff18 = [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-18T08:30:00-05:00', forecast: '0.2%' }, { title: 'Core CPI m/m', country: 'USD', date: '2026-12-18T08:30:00-05:00', forecast: '0.4%' }])];
+  const sa = CPI_OK.filter(([re]) => /CPIAUCSL|CPILFESL/.test(String(re)));
+  const nsaOld = [[/id=CPIAUCNS&/, monthly('2023-12-01', '2026-10-01', 299, 0.29)], [/id=CPILFENS&/, monthly('2023-12-01', '2026-10-01', 309, 0.26)]];
+  const file = copyFixture();
+  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 13, 35), fetch: fakeFetch(sa.concat(nsaOld, [ff18])), file, ...quiet });
+  assert.ok(!r1.added.includes('cpi:2026-12-10'), r1.added.join(','));
+  // 15 minutos después ya están todas: se guarda completo, con la hora en que salió
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 13, 50), fetch: fakeFetch(CPI_OK.concat([ff18])), file, ...quiet });
+  assert.ok(r2.added.includes('cpi:2026-12-10'), r2.added.join(','));
+  const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'];
+  assert.deepEqual([typeof it.yoy, typeof it.coreYoy, it.fcMom, it.at], ['number', 'number', 0.2, '2026-12-18T13:30:00Z']);
+  // Si nunca llegan las sin ajustar, se guarda lo que hay pasadas 6 h desde que salió (no desde la fecha prevista)
+  const file2 = copyFixture();
+  assert.ok(!(await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 19, 20), fetch: fakeFetch(sa.concat(nsaOld, [ff18])), file: file2, ...quiet })).added.includes('cpi:2026-12-10'));
+  assert.ok((await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 19, 35), fetch: fakeFetch(sa.concat(nsaOld, [ff18])), file: file2, ...quiet })).added.includes('cpi:2026-12-10'));
+  // Forex Factory no responde la primera vez que se ve: se espera, y con la respuesta se sabe cuándo salió
+  const file3 = copyFixture();
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 13, 35), fetch: fakeFetch(CPI_OK), file: file3, ...quiet });
+  assert.ok(!r3.added.includes('cpi:2026-12-10') && r3.seen.includes('cpi:2026-12-10'));
+  const r4 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 13, 50), fetch: fakeFetch(CPI_OK.concat([ff18])), file: file3, ...quiet });
+  assert.ok(r4.added.includes('cpi:2026-12-10'));
+  const it3 = JSON.parse(fs.readFileSync(file3, 'utf8')).items['cpi:2026-12-10'];
+  assert.deepEqual([it3.at, it3.late, it3.fcCoreMom], ['2026-12-18T13:30:00Z', undefined, 0.4]);
+  // Sigue sin responder: pasadas 2 h desde que se vio, se guarda sin lo esperado y sin medir la reacción
+  const file4 = copyFixture();
+  for (const [h, m] of [[13, 35], [15, 20]]) assert.ok(!(await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, h, m), fetch: fakeFetch(CPI_OK), file: file4, ...quiet })).added.includes('cpi:2026-12-10'));
+  assert.ok((await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 15, 35), fetch: fakeFetch(CPI_OK), file: file4, ...quiet })).added.includes('cpi:2026-12-10'));
+  const it4 = JSON.parse(fs.readFileSync(file4, 'utf8')).items['cpi:2026-12-10'];
+  assert.deepEqual([it4.late, it4.fcMom, it4.src], [true, undefined, undefined]);
+  assert.match(it4.note, /Apareció 8 días después de la fecha prevista/);
+});
+
+test('«visto»: se anota una sola vez, el archivo queda en su formato y se borra lo que ya no espera', async () => {
+  const file = copyFixture();
+  const evs = events.all(Date.UTC(2026, 11, 10));
+  const ts = new Map(evs.map((e) => [e.key, e.ts]));
+  const partial = CPI_OK.filter(([re]) => !/CPILFENS/.test(String(re))).concat([[/id=CPILFENS&/, monthly('2023-12-01', '2026-10-01', 309, 0.26)], FF_CPI]);
+  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 35), fetch: fakeFetch(partial), file, ...quiet });
+  assert.deepEqual([r1.added, r1.seen, r1.changed], [[], ['cpi:2026-12-10'], true]);
+  const t1 = fs.readFileSync(file, 'utf8');
+  assert.equal(lib.formatFile(JSON.parse(t1), (k) => ts.get(k)), t1);
+  assert.match(t1, /\n  "visto": \{"cpi:2026-12-10":"2026-12-10T13:35:00Z"\},\n  "items": \{\n/);
+  // La pasada siguiente, todavía a medias: no cambia nada (no hay nada que guardar)
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch(partial), file, ...quiet });
+  assert.deepEqual([r2.added, r2.seen, r2.changed], [[], [], false]);
+  assert.equal(fs.readFileSync(file, 'utf8'), t1);
+  // Una clave que ya no se busca (tiene resultado o pasó de las 3 semanas) se borra sola
+  const d = JSON.parse(t1);
+  d.visto['cpi:2026-11-10'] = '2026-11-10T13:35:00Z';
+  d.visto['ppi:2026-10-15'] = '2026-10-15T12:35:00Z';
+  fs.writeFileSync(file, lib.formatFile(d, (k) => ts.get(k)));
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: fakeFetch(partial), file, ...quiet });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).visto, { 'cpi:2026-12-10': '2026-12-10T13:35:00Z' });
+  assert.equal(r3.changed, true);
+  // Modo prueba: no escribe «visto»
+  const file2 = copyFixture();
+  const orig = fs.readFileSync(file2, 'utf8');
+  const r4 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 35), fetch: fakeFetch(partial), file: file2, dryRun: true, ...quiet });
+  assert.equal(r4.changed, false);
+  assert.equal(fs.readFileSync(file2, 'utf8'), orig);
 });
 
 test('modo prueba y recálculo: no guardan nada', async () => {

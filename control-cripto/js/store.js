@@ -8,7 +8,7 @@
   const isNum = calc.isNum;
 
   const blank = () => ({
-    v: 1, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], orders: [], demo: false, created: Date.now(),
+    v: 2, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], orders: [], demo: false, created: Date.now(),
   });
   const DEFAULT_PREFS = {
     theme: 'auto', numStyle: 'en', rangeTab: 'all', privacy: false, sort: { key: 'value', dir: -1 },
@@ -79,6 +79,10 @@
       if (!isNum(r.usd)) r.usd = r.qty * r.price;
       return r;
     }).filter((o) => o.sym && o.price > 0 && o.qty > 0) : [];
+    // Datos v1: la casilla «Pagar con mi disponible» de las órdenes de compra venía desmarcada, así que casi ninguna
+    // quedaba reservada y el «en órdenes» del disponible salía menor que la suma real. Al pasar a v2 (una sola vez)
+    // las compras pendientes se pagan con el disponible; desde ahí se respeta lo que la persona marque en cada orden.
+    if (!(num(raw.v, 1) >= 2) && s.cash > 0) for (const o of s.orders) if (o.side === 'buy') o.cash = true;
     return s;
   }
 

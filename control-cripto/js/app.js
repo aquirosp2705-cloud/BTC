@@ -114,10 +114,16 @@
       case 'wcash': return { t: T.total > 0 ? fmt.pct(T.cash / T.total, { sign: false }) : '—' };
       case 'wcashbar': return { w: T.total > 0 ? (T.cash / T.total) * 100 : 0 };
       case 'cashSub': {
+        // «En órdenes» es la suma de TODAS las compras pendientes; «Libre» descuenta solo las que se pagan con el disponible.
+        const all = buyOrdersUsd();
         const res = reservedCash();
-        if (!(res > 0)) return { t: 'Efectivo para comprar', c: '' };
+        if (!(all > 0) || (!(T.cash > 0) && !(res > 0))) return { t: 'Efectivo para comprar', c: '' };
         const free = T.cash - res;
-        return { t: 'Libre ' + fmt.usd(free) + ' · ' + fmt.usd(res) + ' en órdenes', c: 'pv' + (free < -0.004 ? ' down' : '') };
+        const apart = all - res;
+        return {
+          t: 'Libre ' + fmt.usd(free) + ' · ' + fmt.usd(all) + ' en órdenes de compra' + (apart > 0.004 ? ' (' + fmt.usd(apart) + ' sin usar tu disponible)' : ''),
+          c: 'pv' + (free < -0.004 ? ' down' : ''),
+        };
       }
       default: break;
     }
@@ -1844,6 +1850,7 @@
   /* ================= Órdenes de trading ================= */
   const reservedCash = (exceptId) => (store.state.orders || [])
     .filter((o) => o.side === 'buy' && o.cash && o.id !== exceptId).reduce((a, o) => a + (o.usd || 0), 0);
+  const buyOrdersUsd = () => (store.state.orders || []).filter((o) => o.side === 'buy').reduce((a, o) => a + (o.usd || 0), 0);
   const orderKind = (o) => (o.side === 'buy' ? (o.when === 'below' ? 'Compra límite' : 'Compra stop') : (o.when === 'above' ? 'Venta límite' : 'Stop-loss'));
   const whenText = (o) => (o.when === 'below' ? 'si baja a' : 'si sube a');
   const BASE_TITLE = document.title;
@@ -1932,7 +1939,8 @@
     let cards = '';
     for (const o of list) {
       const sym = o.sym;
-      const cashNote = o.cash ? '<span class="sub-line muted">' + (o.side === 'buy' ? 'con disponible' : 'al disponible') + '</span>' : '';
+      const cashNote = o.cash ? '<span class="sub-line muted">' + (o.side === 'buy' ? 'con disponible' : 'al disponible') + '</span>'
+        : o.side === 'buy' && store.state.cash > 0 ? '<span class="sub-line muted">sin usar disponible</span>' : '';
       tr += '<tr class="' + (o.hitAt ? 'ord-hit' : '') + '">' +
         '<td class="l">' + coinCell(sym, orderKind(o), ' <span class="type-tag ' + o.side + '">' + (o.side === 'buy' ? 'Compra' : 'Venta') + '</span>') + '</td>' +
         '<td><b class="pv">' + esc(fmt.price(o.price)) + '</b><span class="sub-line muted">' + whenText(o) + '</span></td>' +
@@ -2080,7 +2088,8 @@
     $('#order-qpcts').hidden = side !== 'sell';
     if (recompute) {
       ordLink.reset(side === 'buy' ? ['price', 'usd'] : ['price', 'qty']);
-      $('#order-cash').checked = side === 'buy' ? !!store.prefs.fromCash && store.state.cash > 0 : store.prefs.toCash !== false;
+      // Las compras salen del disponible salvo que se desmarque en esa orden (no se recuerda: así no se cuela sin reservar).
+      $('#order-cash').checked = side === 'buy' ? store.state.cash > 0 : store.prefs.toCash !== false;
       ordLink.compute();
     }
     renderOrderPcts();
@@ -2251,7 +2260,7 @@
       else store.commit('Orden de ' + sym, (s) => { saved = calc.addOrder(s, data); });
     } catch (ex) { return err(ex.message); }
     if (editing) ordChecked.delete(editing);
-    store.setPref(ordF.side === 'buy' ? 'fromCash' : 'toCash', cash);
+    if (ordF.side === 'sell') store.setPref('toCash', cash);
     $('#dlg-order').close();
     market.retrack();
     const when = saved ? saved.when : calc.orderWhen(ordF.side, price, cur);

@@ -461,6 +461,17 @@ test('pasada completa: 3.ª estimación del PIB igual a la 2.ª: solo se guarda 
   const ffNoGdp = [/ff_calendar_thisweek/, JSON.stringify([ffRow('Core PCE Price Index m/m', '2026-12-23T08:30:00-05:00', '0.2%')])];
   const r6 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffNoGdp, ...pceNew]), file: file4, ...quiet });
   assert.deepEqual(r6.added, ['pce:2026-12-23']);
+  // La semana siguiente Forex Factory ya no lista nada del 23 (el PIB lo movieron a otra semana): sigue sin aceptarse
+  const r7 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 28, 16, 5), fetch: fakeFetch([gdp, [/ff_calendar_thisweek/, '[]'], ...pceNew]), file: file4, ...quiet });
+  assert.deepEqual(r7.added, []);
+  // Sin Forex Factory no se sabe si BEA publicó: se espera; al día siguiente (misma semana) lo lista el 23 y se guarda
+  const file5 = copyFixture();
+  const r8 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ...pceNew]), file: file5, ...quiet });
+  assert.ok(!r8.added.includes('gdp:2026-12-23'), r8.added.join(','));
+  const r9 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 24, 12, 5), fetch: fakeFetch([gdp, ffDay, ...pceNew]), file: file5, ...quiet });
+  assert.deepEqual(r9.added, ['pce:2026-12-23', 'gdp:2026-12-23']); // el PCE también esperaba a Forex Factory
+  const g9 = JSON.parse(fs.readFileSync(file5, 'utf8')).items['gdp:2026-12-23'];
+  assert.deepEqual([g9.gdp, g9.prevEstGdp, g9.fcGdp, g9.at, g9.late], [4.3, 4.3, 4.2, undefined, undefined]);
 });
 
 test('pasada completa: la Fed sube sin decir cuánto y no se sabe la tasa de antes → espera; con FRED, la toma de ahí', async () => {

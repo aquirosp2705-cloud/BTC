@@ -250,16 +250,15 @@ async function run(opt) {
   }
 
   /* ¿BEA ya publicó esta estimación del PIB? (para aceptar un número igual al de la estimación anterior)
-     - Si Forex Factory dice que el PIB sale más adelante, no. Si dice que salió otro día (ya pasado), sí.
-     - Si no, el PCE sale en el mismo boletín: su mes ya tiene que estar en FRED. Pero si Forex Factory lista ese día
-       el PCE y no el PIB, al PIB lo movieron: no. */
+     Solo si Forex Factory lista el PIB esta semana: si sale más adelante, no; si salió otro día (ya pasado), sí; si
+     salió el día previsto, el PCE sale en el mismo boletín: su mes ya tiene que estar en FRED. Sin Forex Factory, o si
+     no lo lista (lo movieron a otra semana), no se sabe: se espera. Mejor sin resultado que con el número viejo. */
   async function gdpOut(e, day) {
     const rows = await ff();
-    const g = rows ? rows.filter((x) => lib.RELEASE.gdp.test(x.title)) : [];
-    if (g.some((x) => x.ts > now)) return false;
+    if (!rows || rows.some((x) => lib.RELEASE.gdp.test(x.title) && x.ts > now)) return false;
     const rel = lib.releaseInfo('gdp', rows, day, now);
-    if (rel && !rel.on) return true;
-    if (rows && !g.length && rows.some((x) => lib.RELEASE.pce.test(x.title) && x.day === day)) return false;
+    if (!rel) return false;
+    if (!rel.on) return true;
     const same = evs.find((x) => x.type === 'pce' && events.dateIn(x.ts, events.TZ_NY) === day);
     const pce = same ? await fred(SERIES.pce.head) : null;
     return !!(pce && pce.get(lib.monthDate(same.ref, 0)) != null);

@@ -8,6 +8,7 @@ Control de tus inversiones en criptomonedas con **precios en vivo**, ganancia/p�
 
 - **Carga tus posiciones actuales** de una vez (monedas + USD invertido o precio promedio) y tu disponible USD.
 - **Órdenes de trading**: registra compras o ventas a un precio objetivo (límite, stop, toma de ganancia, stop-loss). La app vigila el precio, también lo que pasó mientras estuvo cerrada, te avisa cuando llega y con **Confirmar** se suman o restan las monedas (con opción de usar tu disponible, que queda reservado).
+- **Tu promedio después del trading**: bloque pequeño, justo debajo de las órdenes, que muestra cómo iría quedando tu **precio promedio** si se ejecutan tus compras pendientes, una tras otra (primero la más cercana al precio actual), y el promedio final con tus monedas y lo invertido. Las ventas no cambian el promedio. Es solo un cálculo: tus datos cambian cuando confirmas cada orden.
 - **Registra tus compras** en BTC, ETH, SOL, XRP… (52 monedas listas, cualquier par USDT de Binance y miles más vía CoinGecko).
 - Escribe los **dólares invertidos** y la app **calcula cuántas monedas** tienes con el precio actual (o el que pagaste, o el precio de esa fecha).
 - **Corrige** tus monedas o el monto invertido directamente en la tabla (toca el número con el lápiz) si tu exchange te dio otra cantidad por comisiones.

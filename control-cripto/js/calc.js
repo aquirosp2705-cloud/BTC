@@ -360,6 +360,33 @@
     return e;
   }
 
+  /* Promedio proyectado: cómo iría quedando el precio promedio de `sym` si se ejecutan sus compras pendientes,
+     una tras otra. Solo simula (no toca el estado). Cada compra suma sus monedas y sus USD, igual que al confirmarla.
+     Las ventas no cambian el precio promedio (costo promedio), por eso no entran.
+     Orden: primero las que ya llegaron a su precio; luego la más cercana al precio actual. Sin precio: las que esperan
+     una baja de mayor a menor objetivo y después las que esperan una subida de menor a mayor. */
+  function projectBuys(pos, orders, sym, price) {
+    const buys = (orders || []).filter((o) => o && o.sym === sym && o.side === 'buy' && o.qty > 0 && isNum(o.usd) && o.usd >= 0);
+    if (!buys.length) return null;
+    const hasPx = isNum(price) && price > 0;
+    const rank = (o) => (o.hitAt ? 0 : 1);
+    const dist = (o) => (hasPx ? Math.abs(o.price / price - 1) : o.when === 'above' ? 1e6 + o.price : 1e6 - o.price);
+    buys.sort((a, b) => rank(a) - rank(b) || (a.hitAt && b.hitAt ? a.hitAt - b.hitAt : dist(a) - dist(b)));
+    let qty = pos && isNum(pos.qty) && pos.qty > 0 ? pos.qty : 0;
+    let invested = pos && isNum(pos.invested) && pos.invested > 0 ? pos.invested : 0;
+    const start = { qty, invested, avg: qty > EPS ? invested / qty : NaN };
+    let usd = 0;
+    const steps = buys.map((o) => {
+      qty += o.qty;
+      invested += o.usd;
+      usd += o.usd;
+      const avg = qty > EPS ? invested / qty : NaN;
+      return { order: o, qty, invested, avg, chg: start.avg > 0 ? avg / start.avg - 1 : NaN };
+    });
+    const end = steps[steps.length - 1];
+    return { sym, start, steps, end, usd, chg: end.chg };
+  }
+
   /* Escenario: valor y G/P de una posición si el precio fuera `target`. */
   function scenario(pos, target) {
     const m = positionMetrics(pos, target);
@@ -369,6 +396,6 @@
   return {
     DAY, EPS, PERIODS, isNum, uid, startOfDay, tzParam, periodStats, seriesStats, candlesFromPoints,
     positionMetrics, totals, buy, sell, edit, remove, setCash, scenario, initPositions,
-    orderWhen, orderHit, orderDistance, addOrder, updateOrder, cancelOrder, fillOrder,
+    orderWhen, orderHit, orderDistance, addOrder, updateOrder, cancelOrder, fillOrder, projectBuys,
   };
 });

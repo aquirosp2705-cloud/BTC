@@ -177,3 +177,39 @@ test('orden: editar cantidad/USD de una orden que ya llegó conserva su direcci�
   assert.equal(s.orders[0].when, 'above');
   assert.equal(s.orders[0].hitAt, undefined);
 });
+
+test('promedio proyectado: compras pendientes en orden, sin tocar los datos', () => {
+  // Datos como los del portafolio real: 0.06501007 BTC por US$6,280.47 (promedio ≈ 96,608).
+  const s = fresh();
+  s.positions.BTC = { qty: 0.06501007, invested: 6280.47 };
+  calc.addOrder(s, { sym: 'BTC', side: 'buy', price: 40000, qty: 0.0125, usd: 500, cur: 90000 });
+  calc.addOrder(s, { sym: 'BTC', side: 'buy', price: 45000, qty: 0.0066666667, usd: 300, cur: 90000 });
+  calc.addOrder(s, { sym: 'BTC', side: 'buy', price: 42000, qty: 0.0357142857, usd: 1500, cur: 90000 });
+  calc.addOrder(s, { sym: 'BTC', side: 'sell', price: 110000, qty: 0.0025, cur: 90000 });
+  calc.addOrder(s, { sym: 'ETH', side: 'buy', price: 2000, qty: 0.1, usd: 200, cur: 3000 });
+  const before = JSON.stringify(s);
+  const p = calc.projectBuys(s.positions.BTC, s.orders, 'BTC', 90000);
+  assert.equal(JSON.stringify(s), before); // solo simula
+  assert.deepEqual(p.steps.map((x) => x.order.price), [45000, 42000, 40000]); // la venta y el ETH no entran
+  near(p.start.avg, 6280.47 / 0.06501007);
+  near(p.steps[0].avg, 6580.47 / (0.06501007 + 0.0066666667));
+  near(p.steps[1].avg, 8080.47 / (0.06501007 + 0.0066666667 + 0.0357142857));
+  near(p.end.avg, 8580.47 / (0.06501007 + 0.0066666667 + 0.0357142857 + 0.0125));
+  near(p.end.qty, 0.06501007 + 0.0066666667 + 0.0357142857 + 0.0125);
+  near(p.usd, 2300);
+  near(p.chg, p.end.avg / p.start.avg - 1);
+  assert.equal(Math.round(p.end.avg), 71569); // ≈ US$71,569
+  // Sin precio actual: igual de mayor a menor (las que esperan una baja).
+  assert.deepEqual(calc.projectBuys(s.positions.BTC, s.orders, 'BTC', NaN).steps.map((x) => x.order.price), [45000, 42000, 40000]);
+  // Una que ya llegó a su precio va primero.
+  s.orders.find((o) => o.price === 40000).hitAt = 5;
+  assert.equal(calc.projectBuys(s.positions.BTC, s.orders, 'BTC', 90000).steps[0].order.price, 40000);
+  // El promedio final no depende del orden.
+  near(calc.projectBuys(s.positions.BTC, s.orders, 'BTC', 90000).end.avg, p.end.avg);
+  // Sin posición: el promedio es el de las compras.
+  const e = calc.projectBuys(null, s.orders, 'ETH', 3000);
+  near(e.end.avg, 2000);
+  assert.ok(Number.isNaN(e.start.avg));
+  // Sin compras pendientes: nada que mostrar.
+  assert.equal(calc.projectBuys(s.positions.BTC, s.orders, 'SOL', 100), null);
+});

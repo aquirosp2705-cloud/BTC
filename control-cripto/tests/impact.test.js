@@ -109,6 +109,12 @@ test('vacantes, PIB, actas y opciones', () => {
   const mi = im.describe('minutes', { note: 'Varios querían subir más las tasas.', bias: 'neg' });
   assert.deepEqual(mi.lines, ['Varios querían subir más las tasas.']);
   assert.equal(mi.bias, 'neg');
+  // Las actas cargadas solas (solo «ya están publicadas»): sin etiqueta, porque nadie leyó el tono
+  const ma = im.describe('minutes', { note: 'Ya están publicadas las actas de la reunión del 9 de diciembre.', auto: true });
+  assert.equal(ma.bias, null);
+  assert.equal(ma.label, '');
+  assert.ok(ma.why);
+  assert.equal(im.verdict(ma.bias, { at: [{ id: '1h', pct: -1.2 }] }), 'BTC cayó 1,2 % en la primera hora.');
   assert.match(im.describe('opex', null).lines[0], /^Vencieron las opciones/);
 });
 

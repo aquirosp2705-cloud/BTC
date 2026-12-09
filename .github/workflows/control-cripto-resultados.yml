@@ -33,7 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # La punta de main al empezar (no el commit con que se encoló): si una pasada anterior acaba de guardar un
+      # resultado, esta ya lo ve y no lo repite.
       - uses: actions/checkout@v5
+        with:
+          ref: main
 
       - name: Buscar resultados nuevos
         id: buscar
@@ -56,5 +60,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add control-cripto/data/resultados.json
           git commit -m "$MENSAJE"
-          for i in 1 2 3; do git push && exit 0; git pull --rebase; done
+          for i in 1 2 3; do
+            git push && exit 0
+            # main cambió mientras corría. Si el cambio choca con este (p. ej. otra pasada ya guardó lo mismo), se deja
+            # y la próxima pasada vuelve a calcular desde main: no es un error.
+            if ! git pull --rebase; then
+              git rebase --abort || true
+              echo "::warning::main cambió mientras corría; la próxima pasada lo vuelve a intentar."
+              exit 0
+            fi
+          done
           exit 1

@@ -45,7 +45,8 @@ const mesDe = (date) => MESES[+date.slice(5, 7) - 1] + ' de ' + date.slice(0, 4)
 
 /* Inflación (IPC, IPP, PCE). s = { head, core, headNsa, coreNsa }: series de FRED. La variación del mes sale de los índices
    ajustados por estacionalidad; la de 12 meses, de los índices sin ajustar (headNsa, coreNsa), como la publica BLS; si
-   no se pasan, de los ajustados (así lo hace BEA con el PCE). ref: mes del dato ('2026-11').
+   no se piden (el PCE no las tiene: BEA usa los ajustados), de los ajustados. Una serie pedida que no llegó (null, p. ej.
+   porque FRED no respondió) cuenta como no actualizada: nunca se reemplaza por otra. ref: mes del dato ('2026-11').
    → campos del resultado, o null si ese mes todavía no está publicado. partialOk: aceptar aunque falte alguna serie. */
 function inflationItem(s, ref, partialOk) {
   const t = monthDate(ref, 0);
@@ -53,15 +54,16 @@ function inflationItem(s, ref, partialOk) {
   const m2 = monthDate(ref, -2);
   const y0 = monthDate(ref, -12);
   const y1 = monthDate(ref, -13);
-  const used = [s.head, s.core, s.headNsa, s.coreNsa].filter(Boolean);
+  const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
+  const used = ['head', 'core', 'headNsa', 'coreNsa'].filter(has).map((k) => s[k]);
   if (val(s.head, t) == null) return null;
-  if (!partialOk && !used.every((x) => val(x, t) != null)) return null; // una serie todavía no se actualizó
+  if (!partialOk && !used.every((x) => val(x, t) != null)) return null; // una serie todavía no se actualizó (o no llegó)
   const it = {};
   const pair = (k, a, pk, b) => { if (isNum(a)) { it[k] = a; if (isNum(b)) it[pk] = b; } };
   pair('mom', chg(s.head, t, m1), 'prevMom', chg(s.head, m1, m2));
   pair('coreMom', chg(s.core, t, m1), 'prevCoreMom', chg(s.core, m1, m2));
-  const hy = s.headNsa || s.head;
-  const cy = s.coreNsa || s.core;
+  const hy = has('headNsa') ? s.headNsa : s.head;
+  const cy = has('coreNsa') ? s.coreNsa : s.core;
   pair('yoy', chg(hy, t, y0), 'prevYoy', chg(hy, m1, y1));
   pair('coreYoy', chg(cy, t, y0), 'prevCoreYoy', chg(cy, m1, y1));
   if (!isNum(it.mom) && !isNum(it.coreMom)) return null;
@@ -112,7 +114,8 @@ function joltsItem(s, ref) {
 
 /* PIB: % anualizado del trimestre (A191RL1Q225SBEA). est: 1, 2 o 3 (estimación). prevEst: lo que dio la estimación
    anterior del mismo trimestre (del resultado ya guardado). FRED no dice de qué estimación es el número, así que en la
-   2.ª y la 3.ª se acepta cuando cambió o, si quedó igual, cuando ya pasaron unas horas (sureAfter). */
+   2.ª y la 3.ª se acepta cuando cambió o, si quedó igual, solo con `sure`: hay prueba de que BEA ya la publicó (el PCE
+   del mismo boletín ya está en FRED y pasaron unas horas). Si se postergó, el número viejo no se guarda como nuevo. */
 const ORD = ['', 'primera', 'segunda', 'tercera'];
 const QN = ['', '1.er', '2.º', '3.er', '4.º'];
 function gdpItem(s, q, est, prevEst, sure) {
@@ -263,8 +266,11 @@ const lista = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ')
 const pts = (a) => (isNum(a) && a > 0 ? ' {' + a.toFixed(2) + '} puntos' : '');
 const quiso = (g) => (g.dir === 'raise' ? 'subirla' + pts(g.amt) : g.dir === 'lower' ? 'bajarla' + pts(g.amt) : g.dir === 'hold' ? 'mantenerla' : null);
 
+/* ¿La tasa anterior cuadra con lo que hizo la Fed? (si subió, antes era más baja; si bajó, más alta) */
+const fitsPrev = (p, prev) => !!(prev && isNum(prev.lo) && isNum(prev.hi) && prev.hi > prev.lo && (p.action === 'raise' ? prev.hi < p.hi : p.action === 'lower' ? prev.hi > p.hi : true));
 /* Resultado de la decisión. p: parseStatement(); prev: { lo, hi } de antes (si el comunicado no dice cuánto cambió);
-   fcHi: el techo del rango que esperaba el mercado (o null). */
+   fcHi: el techo del rango que esperaba el mercado (o null). null si subió o bajó y no se sabe desde dónde: sin la tasa
+   anterior la app lo mostraría como «sin cambio», así que se espera a la próxima pasada. */
 function fomcItem(p, prev, fcHi) {
   const it = { lo: p.lo, hi: p.hi };
   if (p.action === 'hold') { it.prevLo = p.lo; it.prevHi = p.hi; }
@@ -272,10 +278,10 @@ function fomcItem(p, prev, fcHi) {
     const k = p.action === 'raise' ? -1 : 1;
     it.prevLo = rnd(p.lo + k * p.amt, 3);
     it.prevHi = rnd(p.hi + k * p.amt, 3);
-  } else if (prev && isNum(prev.lo) && isNum(prev.hi) && (p.action === 'raise' ? prev.hi < p.hi : prev.hi > p.hi)) {
+  } else if (fitsPrev(p, prev)) {
     it.prevLo = prev.lo;
     it.prevHi = prev.hi;
-  }
+  } else return null;
   if (isNum(fcHi)) it.fcHi = fcHi;
   if (p.vote) it.vote = p.vote;
   const s = [];
@@ -405,6 +411,6 @@ function formatFile(data, tsOf) {
 
 module.exports = {
   MESES, rnd, parseFredCsv, monthDate, quarterDate, inflationItem, nfpItem, joltsItem, gdpItem,
-  rate, plain, paragraphs, names, preference, dissents, votes, parseStatement, fomcItem, minutesItem,
+  rate, plain, paragraphs, names, preference, dissents, votes, parseStatement, fitsPrev, fomcItem, minutesItem,
   ffNum, parseFF, forecastsFor, SUPPORTED, pending, check, ordered, formatFile,
 };

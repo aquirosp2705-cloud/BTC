@@ -64,6 +64,15 @@ test('inflación: variación del mes (ajustada) y de 12 meses (sin ajustar), con
   const p = lib.inflationItem({ head, core: late }, '2026-11', true);
   assert.equal(p.mom, 0.3);
   assert.equal(p.coreMom, undefined);
+  // Una serie pedida que no llegó (FRED no respondió → null) también hace esperar, aunque las demás estén
+  assert.equal(lib.inflationItem({ head, core: null, headNsa: nsa, coreNsa: core }, '2026-11'), null);
+  assert.equal(lib.inflationItem({ head, core, headNsa: null, coreNsa: core }, '2026-11'), null);
+  // …y nunca se reemplaza por otra: sin la serie sin ajustar no hay cifra de 12 meses (la ajustada no es la oficial)
+  const q = lib.inflationItem({ head, core, headNsa: null, coreNsa: core }, '2026-11', true);
+  assert.equal(q.mom, 0.3);
+  assert.equal(q.yoy, undefined);
+  assert.equal(typeof q.coreYoy, 'number');
+  assert.equal(q.note, undefined);
 });
 
 test('inflación: sin el dato de hace un año (cierre del gobierno de 2025) no hay cifra de 12 meses y se explica', () => {
@@ -196,9 +205,11 @@ test('comunicado de la Fed: subida sin decir cuánto (usa la tasa anterior) y so
   assert.deepEqual([it.prevLo, it.prevHi], [5, 5.25]);
   assert.match(it.note, /^No era lo esperado: el mercado esperaba que el techo del rango quedara en \{5\.25\} %\.$/);
   assert.equal(it.bias, 'neg');
-  // Una tasa anterior que no cuadra con «subió» no se usa
-  const odd = lib.fomcItem(p, { lo: 5.25, hi: 5.5 }, null);
-  assert.equal(odd.prevHi, undefined);
+  // Una tasa anterior que no cuadra con «subió» no se usa; sin tasa anterior no se arma (la app diría «sin cambio»)
+  assert.equal(lib.fomcItem(p, { lo: 5.25, hi: 5.5 }, null), null);
+  assert.equal(lib.fomcItem(p, null, 5.5), null);
+  assert.equal(lib.fitsPrev(p, { lo: 5, hi: 5.25 }), true);
+  assert.equal(lib.fitsPrev(p, { lo: 5.5, hi: 5.75 }), false);
   assert.equal(lib.parseStatement('<p>Nothing to see.</p>'), null);
 });
 
@@ -300,7 +311,7 @@ test('pasada completa: encuentra el IPC, le suma lo esperado, lo guarda y no toc
     [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.2%' }, { title: 'Core CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.3%' }])],
   ]);
   const logs = [];
-  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
   assert.deepEqual(r.added, ['cpi:2026-12-10']);
   assert.equal(r.changed, true);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -317,7 +328,7 @@ test('pasada completa: encuentra el IPC, le suma lo esperado, lo guarda y no toc
   assert.match(impact.describe('cpi', it, {}).why, /más alta de lo esperado/);
   // Segunda pasada: nada que hacer, no pide nada a la red
   const f2 = fakeFetch([]);
-  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 14, 5), fetch: f2, file, log: () => {}, warn: () => {} });
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: f2, file, log: () => {}, warn: () => {} });
   assert.deepEqual(r2.added, []);
   assert.equal(r2.changed, false);
   assert.equal(f2.calls.length, 0);
@@ -330,13 +341,120 @@ test('pasada completa: si FRED todavía no tiene el mes o no responde, no guarda
   fs.writeFileSync(file, orig);
   const old = monthly('2023-12-01', '2026-10-01', 300, 0.3);
   const logs = [];
-  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([[/fred/, old]]), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([[/fred/, old]]), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
   assert.deepEqual(r.added, []);
   assert.equal(fs.readFileSync(file, 'utf8'), orig);
   assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no/.test(l)));
-  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([]), file, log: () => {}, warn: () => {} });
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch([]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r2.added, []);
   assert.equal(fs.readFileSync(file, 'utf8'), orig);
+});
+
+// Las 4 series del IPC hasta noviembre (el IPC del 10-dic) y lo esperado de ese día
+const CPI_OK = [
+  [/id=CPIAUCSL&/, monthly('2023-12-01', '2026-11-01', 300, 0.3, { '2026-11-01': 336.0, '2026-10-01': 335.0 })],
+  [/id=CPILFESL&/, monthly('2023-12-01', '2026-11-01', 310, 0.25)],
+  [/id=CPIAUCNS&/, monthly('2023-12-01', '2026-11-01', 299, 0.29)],
+  [/id=CPILFENS&/, monthly('2023-12-01', '2026-11-01', 309, 0.26)],
+];
+const FF_CPI = [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.2%' }, { title: 'Core CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.3%' }])];
+function copyFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
+  const file = path.join(dir, 'resultados.json');
+  fs.writeFileSync(file, fs.readFileSync(FIXTURE, 'utf8'));
+  return file;
+}
+const quiet = { log: () => {}, warn: () => {} };
+
+test('pasada completa: si FRED no entrega una de las series, no guarda a medias; pasadas 6 h guarda lo que hay', async () => {
+  const file = copyFixture();
+  const orig = fs.readFileSync(file, 'utf8');
+  const noCore = CPI_OK.filter(([re]) => !/CPILFESL/.test(String(re))).concat([FF_CPI]); // la subyacente ajustada no responde
+  const logs = [];
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch(noCore), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  assert.deepEqual(r.added, []);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no — FRED no respondió \(CPILFESL\)/.test(l)), logs.join('\n'));
+  // Si a la pasada siguiente responde, se guarda completo
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: fakeFetch(CPI_OK.concat([FF_CPI])), file, ...quiet });
+  assert.deepEqual(r2.added, ['cpi:2026-12-10']);
+  const full = JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'];
+  assert.equal(typeof full.coreMom, 'number');
+  assert.equal(full.fcCoreMom, 0.3);
+  // Si en 6 h nunca respondió, se guarda lo que hay (sin la subyacente del mes)
+  const file2 = copyFixture();
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 19, 50), fetch: fakeFetch(noCore), file: file2, ...quiet });
+  assert.deepEqual(r3.added, ['cpi:2026-12-10']);
+  const part = JSON.parse(fs.readFileSync(file2, 'utf8')).items['cpi:2026-12-10'];
+  assert.equal(part.mom, 0.3);
+  assert.equal(part.coreMom, undefined);
+  assert.equal(part.fcCoreMom, undefined);
+  assert.equal(typeof part.coreYoy, 'number');
+});
+
+test('pasada completa: si Forex Factory no responde, espera hasta 2 h; después guarda comparando con el dato anterior', async () => {
+  const file = copyFixture();
+  const orig = fs.readFileSync(file, 'utf8');
+  const logs = [];
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: fakeFetch(CPI_OK), file, log: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m) });
+  assert.deepEqual(r.added, []);
+  assert.equal(fs.readFileSync(file, 'utf8'), orig);
+  assert.ok(logs.some((l) => /cpi:2026-12-10: todavía no — Forex Factory no respondió/.test(l)), logs.join('\n'));
+  // Responde en la pasada siguiente: se guarda con lo esperado
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 14, 5), fetch: fakeFetch(CPI_OK.concat([FF_CPI])), file, ...quiet });
+  assert.deepEqual(r2.added, ['cpi:2026-12-10']);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'].fcMom, 0.2);
+  // Una página de «Request Denied» tampoco sirve; pasadas 2 h se guarda sin lo esperado
+  const file2 = copyFixture();
+  const denied = CPI_OK.concat([[/ff_calendar_thisweek/, '<html>Request Denied</html>']]);
+  assert.deepEqual((await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 15, 20), fetch: fakeFetch(denied), file: file2, ...quiet })).added, []);
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 15, 35), fetch: fakeFetch(denied), file: file2, ...quiet });
+  assert.deepEqual(r3.added, ['cpi:2026-12-10']);
+  const it = JSON.parse(fs.readFileSync(file2, 'utf8')).items['cpi:2026-12-10'];
+  assert.equal(it.mom, 0.3);
+  assert.equal(it.fcMom, undefined);
+});
+
+test('pasada completa: 3.ª estimación del PIB igual a la 2.ª: solo se guarda cuando el PCE del mismo boletín ya está en FRED', async () => {
+  const file = copyFixture();
+  const gdp = [/id=A191RL1Q225SBEA&/, 'observation_date,A191RL1Q225SBEA\n2026-04-01,2.2\n2026-07-01,4.3\n']; // igual que la 2.ª (4,3)
+  const pceOld = [[/id=PCEPI&/, monthly('2023-12-01', '2026-10-01', 120, 0.2)], [/id=PCEPILFE&/, monthly('2023-12-01', '2026-10-01', 121, 0.2)]];
+  const pceNew = [[/id=PCEPI&/, monthly('2023-12-01', '2026-11-01', 120, 0.2)], [/id=PCEPILFE&/, monthly('2023-12-01', '2026-11-01', 121, 0.2)]];
+  const ffEmpty = [/ff_calendar_thisweek/, '[]'];
+  // Pasadas más de 4 h, pero BEA no publicó (el PCE de noviembre no está): el 4,3 sigue siendo la 2.ª estimación
+  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 5), fetch: fakeFetch([gdp, ffEmpty, ...pceOld]), file, ...quiet });
+  assert.ok(!r1.added.includes('gdp:2026-12-23'));
+  // Con el PCE de noviembre en FRED, BEA ya publicó: la 3.ª estimación quedó igual
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 18, 20), fetch: fakeFetch([gdp, ffEmpty, ...pceNew]), file, ...quiet });
+  assert.ok(r2.added.includes('gdp:2026-12-23') && r2.added.includes('pce:2026-12-23'), r2.added.join(','));
+  const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['gdp:2026-12-23'];
+  assert.deepEqual([it.gdp, it.prevEstGdp], [4.3, 4.3]);
+  assert.match(it.note, /tercera estimación .* la segunda había dado \{4\.3\} %/);
+  // Antes de las 4 h no se acepta un número igual aunque el PCE ya esté
+  const file2 = copyFixture();
+  const r3 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 23, 14, 5), fetch: fakeFetch([gdp, ffEmpty, ...pceNew]), file: file2, ...quiet });
+  assert.ok(!r3.added.includes('gdp:2026-12-23') && r3.added.includes('pce:2026-12-23'), r3.added.join(','));
+});
+
+test('pasada completa: la Fed sube sin decir cuánto y no se sabe la tasa de antes → espera; con FRED, la toma de ahí', async () => {
+  const file = copyFixture();
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete data.items['fomc:2026-12-09'];
+  delete data.items['fomc:2026-10-28'];
+  fs.writeFileSync(file, JSON.stringify(data));
+  const st = [/monetary20261209a\.htm/, ST.hikeNoAmount];
+  const ff = [/ff_calendar_thisweek/, JSON.stringify([{ title: 'Federal Funds Rate', country: 'USD', date: '2026-12-09T14:00:00-05:00', forecast: '5.50%' }])];
+  const logs = [];
+  const r1 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 9, 19, 5), fetch: fakeFetch([st, ff]), file, log: (m) => logs.push(m), warn: () => {} });
+  assert.deepEqual(r1.added, []);
+  assert.ok(logs.some((l) => /fomc:2026-12-09: todavía no — no se sabe la tasa de antes/.test(l)), logs.join('\n'));
+  const fedLo = [/id=DFEDTARL&/, 'observation_date,DFEDTARL\n2026-12-07,5.00\n2026-12-08,5.00\n2026-12-09,5.25\n'];
+  const fedHi = [/id=DFEDTARU&/, 'observation_date,DFEDTARU\n2026-12-07,5.25\n2026-12-08,5.25\n2026-12-09,5.50\n'];
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 9, 19, 20), fetch: fakeFetch([st, ff, fedLo, fedHi]), file, ...quiet });
+  assert.deepEqual(r2.added, ['fomc:2026-12-09']);
+  const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['fomc:2026-12-09'];
+  assert.deepEqual([it.lo, it.hi, it.prevLo, it.prevHi, it.fcHi], [5.25, 5.5, 5, 5.25, 5.5]);
+  assert.match(impact.describe('fomc', it, {}).lines[0], /^La Fed subió la tasa 0[.,]25 puntos/);
 });
 
 test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de su página', async () => {
@@ -349,7 +467,7 @@ test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de
     [/monetary20261209a\.htm/, ST.hike.replace('4&#8209;1/4 to 4-1/2', '4 to 4-1/4')],
     [/ff_calendar_thisweek/, JSON.stringify([{ title: 'Federal Funds Rate', country: 'USD', date: '2026-12-09T14:00:00-05:00', forecast: '4.25%' }])],
   ]);
-  const r = await tool.run({ now: Date.UTC(2026, 11, 9, 19, 5), fetch: f, file, log: () => {}, warn: () => {} });
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 9, 19, 5), fetch: f, file, log: () => {}, warn: () => {} });
   assert.deepEqual(r.added, ['fomc:2026-12-09']);
   const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['fomc:2026-12-09'];
   assert.deepEqual([it.lo, it.hi, it.prevLo, it.prevHi, it.fcHi, it.vote], [4, 4.25, 3.75, 4, 4.25, '12 a 0']);
@@ -358,9 +476,9 @@ test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de
   delete data.items['minutes:2026-11-18'];
   fs.writeFileSync(file, JSON.stringify(data));
   const at = Date.UTC(2026, 10, 18, 19, 5);
-  const r1 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, 404]]), file, log: () => {}, warn: () => {} });
+  const r1 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([[/fomcminutes20261028/, 404]]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r1.added, []);
-  const r2 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>']]), file, log: () => {}, warn: () => {} });
+  const r2 = await tool.run({ retryMs: 0, now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>']]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r2.added, ['minutes:2026-11-18']);
 });
 
@@ -372,10 +490,10 @@ test('modo prueba y recálculo: no guardan nada', async () => {
   const head = monthly('2023-12-01', '2026-11-01', 300, 0.3);
   const f = fakeFetch([[/fred/, head]]);
   const logs = [];
-  const r = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, dryRun: true, log: (m) => logs.push(m), warn: () => {} });
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, dryRun: true, log: (m) => logs.push(m), warn: () => {} });
   assert.equal(r.changed, false);
   assert.equal(fs.readFileSync(file, 'utf8'), orig);
-  const r2 = await tool.run({ now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, recompute: ['cpi:2026-11-10'], log: (m) => logs.push(m), warn: () => {} });
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 10, 13, 50), fetch: f, file, recompute: ['cpi:2026-11-10'], log: (m) => logs.push(m), warn: () => {} });
   assert.equal(r2.changed, false);
   assert.equal(fs.readFileSync(file, 'utf8'), orig);
   assert.ok(logs.some((l) => /guardado: .*"mom":0\.4/.test(l)));

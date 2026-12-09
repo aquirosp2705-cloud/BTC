@@ -11,10 +11,10 @@
    - FRED (Reserva Federal de St. Louis): republica tal cual los índices de BLS (IPC, IPP, empleo, desempleo, vacantes)
      y de BEA (PCE, PIB).
    - Reserva Federal: el comunicado de cada decisión de tasas (rango y votación) y las actas.
-   - Lo que esperaba el mercado: el calendario público de Forex Factory. Si no responde, el resultado se compara con el
-     dato anterior (la app lo dice así).
+   - Lo que esperaba el mercado: el calendario público de Forex Factory. Si no responde, se reintenta durante 2 horas;
+     después el resultado se guarda comparado con el dato anterior (la app lo dice así).
    Nunca cambia un resultado que ya está (por ejemplo, los escritos a mano): solo agrega los que faltan. Si una fuente
-   todavía no publicó, vuelve a intentar en la próxima pasada. */
+   todavía no publicó o no responde, vuelve a intentar en la próxima pasada (no guarda resultados a medias). */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -25,8 +25,9 @@ const impact = require('../js/impact.js');
 const FILE = path.join(__dirname, '..', 'data', 'resultados.json');
 const UA = 'Mozilla/5.0 (compatible; resultados-bot/1.0)';
 const LOOKBACK_DAYS = 21; // después de esto deja de buscar un resultado que nunca apareció
-const PARTIAL_MS = 6 * 3600000; // pasadas 6 h acepta un resultado aunque falte alguna serie
-const GDP_SURE_MS = 4 * 3600000; // 2.ª y 3.ª estimación del PIB: pasadas 4 h acepta el número aunque no haya cambiado
+const PARTIAL_MS = 6 * 3600000; // pasadas 6 h acepta un resultado aunque falte alguna serie (o FRED no responda una)
+const GDP_SURE_MS = 4 * 3600000; // 2.ª y 3.ª estimación del PIB sin cambio: se acepta pasadas 4 h si el PCE del mismo boletín ya está
+const FF_WAIT_MS = 2 * 3600000; // si Forex Factory no responde, hasta 2 h después del dato se espera antes de guardar sin lo esperado
 
 const SERIES = {
   cpi: { head: 'CPIAUCSL', core: 'CPILFESL', headNsa: 'CPIAUCNS', coreNsa: 'CPILFENS' },
@@ -57,8 +58,8 @@ function srcFor(e) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/* GET con 2 intentos → { status, text, error } (nunca lanza). */
-async function getText(fetchFn, url) {
+/* GET con 2 intentos (separados por retryMs) → { status, text, error } (nunca lanza). */
+async function getText(fetchFn, url, retryMs) {
   let last = '';
   for (let i = 0; i < 2; i++) {
     try {
@@ -68,13 +69,13 @@ async function getText(fetchFn, url) {
       return { status: r.status, text: await r.text() };
     } catch (err) {
       last = String((err && err.message) || err);
-      if (i === 0) await sleep(2000);
+      if (i === 0) await sleep(retryMs == null ? 2000 : retryMs);
     }
   }
   return { status: 0, text: '', error: last };
 }
 
-/* Busca lo que falta. o: { now, fetch, dryRun, recompute: [claves], file, log, warn }
+/* Busca lo que falta. o: { now, fetch, dryRun, recompute: [claves], file, log, warn, retryMs }
    → { added: [claves], changed, text, report: [líneas] } */
 async function run(opt) {
   const o = opt || {};
@@ -99,7 +100,7 @@ async function run(opt) {
 
   // Fuentes (cada una se pide una sola vez por pasada)
   const cache = new Map();
-  const get = (url) => { if (!cache.has(url)) cache.set(url, getText(fetchFn, url)); return cache.get(url); };
+  const get = (url) => { if (!cache.has(url)) cache.set(url, getText(fetchFn, url, o.retryMs)); return cache.get(url); };
   const from = new Date(now - 3 * 366 * 86400000).toISOString().slice(0, 10);
   async function fred(id) {
     const r = await get(fredUrl(id, from));
@@ -113,7 +114,7 @@ async function run(opt) {
     if (ffRows !== undefined) return ffRows;
     const r = await get(URLS.ff);
     ffRows = r.status === 200 ? lib.parseFF(r.text, (ts) => events.dateIn(ts, events.TZ_NY)) : null;
-    if (!ffRows) warn('Lo esperado (Forex Factory) no está disponible: ' + (r.error || 'HTTP ' + r.status) + '. Se compara con el dato anterior.');
+    if (!ffRows) warn('Lo esperado (Forex Factory) no está disponible: ' + (r.error || 'HTTP ' + r.status) + '. Si el dato es reciente se reintenta; si no, se compara con el dato anterior.');
     return ffRows;
   }
   // El resultado anterior del mismo tipo (para el informe de empleo y la estimación anterior del PIB)
@@ -122,11 +123,18 @@ async function run(opt) {
   async function build(e) {
     const day = events.dateIn(e.ts, events.TZ_NY);
     const late = now - e.ts > PARTIAL_MS;
+    // Lo esperado (Forex Factory). Si no responde y el dato es reciente, se espera a la próxima pasada: un resultado se
+    // guarda una sola vez, y sin lo esperado la lectura para BTC compara con el dato anterior (puede salir al revés).
+    const noFF = async () => !(await ff()) && now - e.ts < FF_WAIT_MS;
+    const WAIT_FF = 'Forex Factory no respondió (lo esperado por el mercado); se reintenta';
     let item = null;
     let why = '';
     if (e.type === 'cpi' || e.type === 'ppi' || e.type === 'pce') {
       const s = {};
-      for (const [k, id] of Object.entries(SERIES[e.type])) s[k] = await fred(id);
+      const down = [];
+      for (const [k, id] of Object.entries(SERIES[e.type])) { s[k] = await fred(id); if (!s[k]) down.push(id); }
+      // Si FRED no entregó alguna serie, se espera (salvo que ya pasaron horas): no se guarda a medias
+      if (down.length && !late) return { why: 'FRED no respondió (' + down.join(', ') + ')' };
       item = s.head ? lib.inflationItem(s, e.ref, late) : null;
       why = 'el dato de ' + e.ref + ' todavía no está en FRED';
     } else if (e.type === 'nfp') {
@@ -134,26 +142,36 @@ async function run(opt) {
       const un = await fred(SERIES.nfp.un);
       const pe = before(e, (x) => x.ref === lib.monthDate(e.ref, -1).slice(0, 7));
       item = pay ? lib.nfpItem(pay, un, e.ref, pe ? data.items[pe.key] : null, late) : null;
-      why = 'el dato de ' + e.ref + ' todavía no está en FRED';
+      why = pay && un ? 'el dato de ' + e.ref + ' todavía no está en FRED' : 'FRED no respondió';
     } else if (e.type === 'jolts') {
       const s = await fred(SERIES.jolts.s);
       item = s ? lib.joltsItem(s, e.ref) : null;
-      why = 'el dato de ' + e.ref + ' todavía no está en FRED';
+      why = s ? 'el dato de ' + e.ref + ' todavía no está en FRED' : 'FRED no respondió';
     } else if (e.type === 'gdp') {
       const s = await fred(SERIES.gdp.s);
       const pe = e.est > 1 ? before(e, (x) => x.ref === e.ref && x.est === e.est - 1) : null;
       const pi = pe ? data.items[pe.key] : null;
-      item = s ? lib.gdpItem(s, e.ref, e.est, pi && typeof pi.gdp === 'number' ? pi.gdp : null, now - e.ts > GDP_SURE_MS) : null;
-      why = 'FRED todavía no tiene esta estimación del PIB';
+      // 2.ª y 3.ª estimación: si FRED muestra el mismo número que la anterior, solo se acepta con prueba de que BEA ya
+      // publicó: el PCE sale en el mismo boletín, así que su mes ya tiene que estar en FRED (y pasadas unas horas).
+      let sure = false;
+      if (s && e.est > 1 && now - e.ts > GDP_SURE_MS) {
+        const same = evs.find((x) => x.type === 'pce' && events.dateIn(x.ts, events.TZ_NY) === day);
+        const pce = same ? await fred(SERIES.pce.head) : null;
+        sure = !!(pce && pce.get(lib.monthDate(same.ref, 0)) != null);
+      }
+      item = s ? lib.gdpItem(s, e.ref, e.est, pi && typeof pi.gdp === 'number' ? pi.gdp : null, sure) : null;
+      why = s ? 'FRED todavía no tiene esta estimación del PIB' : 'FRED no respondió';
     } else if (e.type === 'fomc') {
       const r = await get(URLS.statement(e.ref));
       const p = r.status === 200 ? lib.parseStatement(r.text) : null;
       if (r.status === 200 && !p) warn('No se entendió el comunicado de la Fed: ' + URLS.statement(e.ref));
+      why = r.status === 404 ? 'la Fed todavía no publicó el comunicado' : 'no se pudo leer el comunicado' + (r.error ? ' (' + r.error + ')' : '');
       if (p) {
+        // La tasa de antes (si el comunicado no dice cuánto cambió): la del resultado anterior o, si no cuadra, FRED
         let prev = null;
         const pe = before(e, () => true);
         const pi = pe ? data.items[pe.key] : null;
-        if (pi && typeof pi.hi === 'number') prev = { lo: pi.lo, hi: pi.hi };
+        if (lib.fitsPrev(p, pi)) prev = { lo: pi.lo, hi: pi.hi };
         else if (p.action !== 'hold' && !(p.amt > 0)) {
           // El techo y el piso del rango el día antes de la decisión (FRED)
           const lo = await fred(SERIES.fed.lo);
@@ -161,10 +179,11 @@ async function run(opt) {
           const at = (s) => { let v = null; if (s) for (const [d, x] of s) if (d < day && x != null) v = x; return v; };
           if (at(lo) != null && at(hi) != null) prev = { lo: at(lo), hi: at(hi) };
         }
+        if (await noFF()) return { why: WAIT_FF };
         const fc = lib.forecastsFor('fomc', day, await ff());
         item = lib.fomcItem(p, prev, fc.fcHi != null ? fc.fcHi : null);
+        if (!item) why = 'no se sabe la tasa de antes (el comunicado no dice cuánto cambió y FRED no respondió)';
       }
-      why = r.status === 404 ? 'la Fed todavía no publicó el comunicado' : 'no se pudo leer el comunicado' + (r.error ? ' (' + r.error + ')' : '');
     } else if (e.type === 'minutes') {
       const r = await get(URLS.minutes(e.ref));
       item = r.status === 200 ? lib.minutesItem(r.text, e.ref) : null;
@@ -172,6 +191,7 @@ async function run(opt) {
     }
     if (!item) return { why };
     if (e.type !== 'fomc' && e.type !== 'minutes') {
+      if (await noFF()) return { why: WAIT_FF };
       const fc = lib.forecastsFor(e.type, day, await ff());
       for (const [k, v] of Object.entries(fc)) {
         const base = k.slice(2, 3).toLowerCase() + k.slice(3);

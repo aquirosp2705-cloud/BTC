@@ -225,7 +225,8 @@
       else if (type === 'nfp') out = jobs(r, F);
       else if (type === 'jolts') out = openings(r, F);
       else if (type === 'gdp') out = growth(r, F);
-      if (!out && NO_DATA[type] && r.note) out = { lines: [], bias: 'neutral', why: 'Las actas no traen datos nuevos: mueven a BTC solo si sorprenden con más ganas de subir o de bajar tasas.' };
+      // Sin lectura escrita (bias), las actas no llevan etiqueta: el tono no se lee solo y no hay por qué suponer «pequeño».
+      if (!out && NO_DATA[type] && r.note) out = { lines: [], bias: null, why: 'Las actas no traen datos nuevos: mueven a BTC solo si sorprenden con más ganas de subir o de bajar tasas.' };
     }
     if (!out) return null;
     if (r && typeof r === 'object') {

@@ -334,7 +334,7 @@ function ffNum(s) {
   const m = /^\s*[<>]?\s*(-?\d+(?:\.\d+)?)\s*[%KMB]?\s*$/i.exec(String(s == null ? '' : s));
   return m ? +m[1] : null;
 }
-/* JSON del calendario → [{ title, day (fecha de Nueva York), forecast }] de EE. UU., o null si no se entiende. */
+/* JSON del calendario → [{ title, day (fecha de Nueva York), ts, forecast }] de EE. UU., o null si no se entiende. */
 function parseFF(json, dayOf) {
   let a = json;
   if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return null; } }
@@ -344,7 +344,7 @@ function parseFF(json, dayOf) {
     if (!x || x.country !== 'USD' || !x.title || !x.date) continue;
     const ts = Date.parse(x.date);
     if (!isFinite(ts)) continue;
-    out.push({ title: String(x.title).trim(), day: dayOf(ts), forecast: ffNum(x.forecast) });
+    out.push({ title: String(x.title).trim(), day: dayOf(ts), ts, forecast: ffNum(x.forecast) });
   }
   return out;
 }
@@ -357,6 +357,22 @@ function forecastsFor(type, day, rows) {
   }
   return out;
 }
+
+/* ¿Salió el día previsto? El calendario de Forex Factory de esta semana dice cuándo salió de verdad un dato (por
+   ejemplo, si un cierre del gobierno lo atrasó). day: día previsto (Nueva York). → { on: true } si lo lista ese día;
+   { ts, day } si lo lista otro día (ya pasado); null si no lo lista (no se sabe). */
+const RELEASE = {
+  cpi: /^cpi m\/m$/i, ppi: /^ppi m\/m$/i, pce: /^core pce price index m\/m$/i, nfp: /^non-?farm (?:employment change|payrolls)$/i,
+  jolts: /^jolts job openings$/i, gdp: /^(?:advance|prelim|preliminary|second|final|third) gdp q\/q$/i, minutes: /^fomc meeting minutes$/i,
+};
+function releaseInfo(type, rows, day, now) {
+  const re = RELEASE[type];
+  const xs = re && rows ? rows.filter((x) => re.test(x.title) && isNum(x.ts)) : [];
+  if (xs.some((x) => x.day === day)) return { on: true };
+  const r = xs.filter((x) => x.ts <= now).sort((a, b) => b.ts - a.ts)[0];
+  return r ? { ts: r.ts, day: r.day } : null;
+}
+const diaDe = (day) => +day.slice(8, 10) + ' de ' + MESES[+day.slice(5, 7) - 1]; // '2026-12-18' → '18 de diciembre'
 
 /* ---------- Qué falta buscar ---------- */
 const SUPPORTED = { fomc: 1, minutes: 1, cpi: 1, ppi: 1, nfp: 1, jolts: 1, pce: 1, gdp: 1 };
@@ -385,7 +401,7 @@ function check(type, item, impact) {
 }
 
 /* ---------- Archivo ---------- */
-const KEY_ORDER = ['lo', 'hi', 'prevLo', 'prevHi', 'fcHi', 'vote', 'gdp', 'fcGdp', 'prevGdp', 'prevEstGdp', 'mom', 'fcMom', 'prevMom', 'coreMom', 'fcCoreMom', 'prevCoreMom', 'yoy', 'fcYoy', 'prevYoy', 'coreYoy', 'fcCoreYoy', 'prevCoreYoy', 'jobs', 'fcJobs', 'prevJobs', 'unemp', 'fcUnemp', 'prevUnemp', 'openings', 'fcOpenings', 'prevOpenings', 'note', 'bias', 'why', 'src', 'auto'];
+const KEY_ORDER = ['lo', 'hi', 'prevLo', 'prevHi', 'fcHi', 'vote', 'gdp', 'fcGdp', 'prevGdp', 'prevEstGdp', 'mom', 'fcMom', 'prevMom', 'coreMom', 'fcCoreMom', 'prevCoreMom', 'yoy', 'fcYoy', 'prevYoy', 'coreYoy', 'fcCoreYoy', 'prevCoreYoy', 'jobs', 'fcJobs', 'prevJobs', 'unemp', 'fcUnemp', 'prevUnemp', 'openings', 'fcOpenings', 'prevOpenings', 'note', 'bias', 'why', 'at', 'late', 'src', 'auto'];
 function ordered(it) {
   const out = {};
   for (const k of KEY_ORDER) if (Object.prototype.hasOwnProperty.call(it, k)) out[k] = it[k];
@@ -412,5 +428,5 @@ function formatFile(data, tsOf) {
 module.exports = {
   MESES, rnd, parseFredCsv, monthDate, quarterDate, inflationItem, nfpItem, joltsItem, gdpItem,
   rate, plain, paragraphs, names, preference, dissents, votes, parseStatement, fitsPrev, fomcItem, minutesItem,
-  ffNum, parseFF, forecastsFor, SUPPORTED, pending, check, ordered, formatFile,
+  ffNum, parseFF, forecastsFor, RELEASE, releaseInfo, diaDe, SUPPORTED, pending, check, ordered, formatFile,
 };

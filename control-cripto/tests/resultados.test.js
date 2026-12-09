@@ -457,6 +457,46 @@ test('pasada completa: la Fed sube sin decir cuánto y no se sabe la tasa de ant
   assert.match(impact.describe('fomc', it, {}).lines[0], /^La Fed subió la tasa 0[.,]25 puntos/);
 });
 
+test('pasada completa: si el dato salió otro día (cierre del gobierno), se usa ese día; si no se sabe, no se mide la reacción', async () => {
+  // El IPC previsto para el 10-dic sale el viernes 18: Forex Factory lo lista ese día, con lo esperado
+  const file = copyFixture();
+  const ff18 = [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-18T08:30:00-05:00', forecast: '0.2%' }, { title: 'Core CPI m/m', country: 'USD', date: '2026-12-18T08:30:00-05:00', forecast: '0.4%' }])];
+  const r = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 14, 5), fetch: fakeFetch(CPI_OK.concat([ff18])), file, ...quiet });
+  assert.ok(r.added.includes('cpi:2026-12-10'), r.added.join(','));
+  const it = JSON.parse(fs.readFileSync(file, 'utf8')).items['cpi:2026-12-10'];
+  assert.equal(it.at, '2026-12-18T13:30:00Z');
+  assert.deepEqual([it.fcMom, it.fcCoreMom], [0.2, 0.4]);
+  assert.equal(it.src, 'https://www.bls.gov/news.release/archives/cpi_12182026.htm');
+  assert.match(it.note, /Salió con retraso: el 18 de diciembre\.$/);
+  assert.equal(it.late, undefined);
+  assert.equal(lib.check('cpi', it, impact), null);
+  // Forex Factory no lo lista (o no responde) y apareció más de 36 h tarde: se guarda, pero sin medir la reacción
+  const file2 = copyFixture();
+  const r2 = await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 18, 14, 5), fetch: fakeFetch(CPI_OK.concat([[/ff_calendar_thisweek/, '[]']])), file: file2, ...quiet });
+  assert.ok(r2.added.includes('cpi:2026-12-10'));
+  const lt = JSON.parse(fs.readFileSync(file2, 'utf8')).items['cpi:2026-12-10'];
+  assert.equal(lt.late, true);
+  assert.equal(lt.at, undefined);
+  assert.equal(lt.src, undefined); // el boletín de BLS lleva la fecha real, que no se sabe
+  assert.match(lt.note, /Se cargó 8 días después de la fecha prevista: puede que haya salido con retraso\.$/);
+  assert.equal(lib.check('cpi', lt, impact), null);
+  // Salió el día previsto (Forex Factory lo lista ese día) aunque se cargó tarde: nada que marcar
+  const file3 = copyFixture();
+  const ff10 = [/ff_calendar_thisweek/, JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-10T08:30:00-05:00', forecast: '0.2%' }])];
+  await tool.run({ retryMs: 0, now: Date.UTC(2026, 11, 12, 2, 0), fetch: fakeFetch(CPI_OK.concat([ff10])), file: file3, ...quiet });
+  const ok = JSON.parse(fs.readFileSync(file3, 'utf8')).items['cpi:2026-12-10'];
+  assert.deepEqual([ok.at, ok.late, ok.fcMom], [undefined, undefined, 0.2]);
+  assert.equal(ok.src, 'https://www.bls.gov/news.release/archives/cpi_12102026.htm');
+  // releaseInfo: el mismo día → a tiempo; otro día ya pasado → ese; ninguno → no se sabe
+  const day = (ts) => events.dateIn(ts, events.TZ_NY);
+  const rows = lib.parseFF(JSON.stringify([{ title: 'CPI m/m', country: 'USD', date: '2026-12-18T08:30:00-05:00' }]), day);
+  assert.deepEqual(lib.releaseInfo('cpi', rows, '2026-12-18', Date.UTC(2026, 11, 18, 14)), { on: true });
+  assert.deepEqual(lib.releaseInfo('cpi', rows, '2026-12-10', Date.UTC(2026, 11, 18, 14)), { ts: Date.UTC(2026, 11, 18, 13, 30), day: '2026-12-18' });
+  assert.equal(lib.releaseInfo('cpi', rows, '2026-12-10', Date.UTC(2026, 11, 18, 12)), null); // todavía no salió
+  assert.equal(lib.releaseInfo('ppi', rows, '2026-12-15', Date.UTC(2026, 11, 18, 14)), null);
+  assert.equal(lib.releaseInfo('cpi', null, '2026-12-10', Date.UTC(2026, 11, 18, 14)), null);
+});
+
 test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de su página', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
   const file = path.join(dir, 'resultados.json');

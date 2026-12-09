@@ -28,6 +28,7 @@ const LOOKBACK_DAYS = 21; // después de esto deja de buscar un resultado que nu
 const PARTIAL_MS = 6 * 3600000; // pasadas 6 h acepta un resultado aunque falte alguna serie (o FRED no responda una)
 const GDP_SURE_MS = 4 * 3600000; // 2.ª y 3.ª estimación del PIB sin cambio: se acepta pasadas 4 h si el PCE del mismo boletín ya está
 const FF_WAIT_MS = 2 * 3600000; // si Forex Factory no responde, hasta 2 h después del dato se espera antes de guardar sin lo esperado
+const DELAY_MS = 36 * 3600000; // un dato que aparece más de 36 h después de su fecha, sin saber cuándo salió, no se mide contra BTC
 
 const SERIES = {
   cpi: { head: 'CPIAUCSL', core: 'CPILFESL', headNsa: 'CPIAUCNS', coreNsa: 'CPILFENS' },
@@ -47,8 +48,8 @@ const URLS = {
 };
 // El boletín oficial de cada dato (BLS guarda cada boletín con su fecha; BEA, la página del indicador).
 const BLS = { cpi: 'cpi', ppi: 'ppi', nfp: 'empsit', jolts: 'jolts' };
-function srcFor(e) {
-  const d = events.dateIn(e.ts, events.TZ_NY);
+function srcFor(e, day) {
+  const d = day || events.dateIn(e.ts, events.TZ_NY);
   if (BLS[e.type]) return 'https://www.bls.gov/news.release/archives/' + BLS[e.type] + '_' + d.slice(5, 7) + d.slice(8, 10) + d.slice(0, 4) + '.htm';
   if (e.type === 'pce') return 'https://www.bea.gov/data/personal-consumption-expenditures-price-index';
   if (e.type === 'gdp') return 'https://www.bea.gov/data/gdp/gross-domestic-product';
@@ -190,15 +191,31 @@ async function run(opt) {
       why = r.status === 404 ? 'la Fed todavía no publicó las actas' : 'no se pudieron leer las actas' + (r.error ? ' (' + r.error + ')' : '');
     }
     if (!item) return { why };
+    // ¿Salió el día previsto? Si un cierre del gobierno (u otra cosa) lo movió, el calendario de Forex Factory de esta
+    // semana dice cuándo salió: la app mide la reacción de BTC desde esa hora (at). Si no se sabe y apareció mucho
+    // después, no se mide (late). La decisión de la Fed no: su comunicado tiene la fecha en la dirección.
+    let when = day;
+    const say = (t) => { item.note = item.note ? item.note + ' ' + t : t; };
+    if (lib.RELEASE[e.type]) {
+      if (e.type !== 'minutes' && (await noFF())) return { why: WAIT_FF };
+      const rel = lib.releaseInfo(e.type, await ff(), day, now);
+      if (rel && !rel.on) {
+        when = rel.day;
+        item.at = new Date(rel.ts).toISOString().replace(/\.\d+Z$/, 'Z');
+        say((rel.ts > e.ts ? 'Salió con retraso: el ' : 'Salió antes de lo previsto: el ') + lib.diaDe(rel.day) + '.');
+      } else if (!rel && now - e.ts > DELAY_MS) {
+        item.late = true;
+        say('Se cargó ' + Math.round((now - e.ts) / 86400000) + ' días después de la fecha prevista: puede que haya salido con retraso.');
+      }
+    }
     if (e.type !== 'fomc' && e.type !== 'minutes') {
-      if (await noFF()) return { why: WAIT_FF };
-      const fc = lib.forecastsFor(e.type, day, await ff());
+      const fc = lib.forecastsFor(e.type, when, await ff());
       for (const [k, v] of Object.entries(fc)) {
         const base = k.slice(2, 3).toLowerCase() + k.slice(3);
         if (typeof item[base] === 'number') item[k] = v;
       }
     }
-    const src = srcFor(e);
+    const src = item.late && BLS[e.type] ? null : srcFor(e, when); // sin la fecha real, el boletín de BLS no se sabe
     if (src) item.src = src;
     item.auto = true;
     return { item: lib.ordered(item) };

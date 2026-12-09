@@ -743,6 +743,7 @@
     const done = rxDone[e.key];
     if (done && done.ts === e.ts) return done;
     const m = rxMem[e.key] || (rxMem[e.key] = { at: 0, busy: false, rx: null, err: false });
+    if (m.rx && m.rx.ts !== e.ts && !m.busy) { m.rx = null; m.at = 0; } // la hora cambió (salió otro día): se vuelve a medir
     const wait = now - e.ts < 26 * HOUR ? 60000 : 10 * 60000;
     if (active() && !m.busy && now - m.at > wait) loadRx(e, m);
     return m.rx;
@@ -764,7 +765,12 @@
     for (const e of list) {
       const item = results && results.items ? results.items[e.key] : null;
       const d = impact.describe(e.type, item, opt);
-      const rx = rxOf(e, now);
+      // Si el dato salió otro día (p. ej. atrasado por un cierre del gobierno), la reacción se mide desde cuándo salió
+      // de verdad (at); si no se sabe (late), no se mide: la de la fecha prevista no tendría nada que ver.
+      const at = item && typeof item.at === 'string' ? Date.parse(item.at) : NaN;
+      const ee = isFinite(at) ? Object.assign({}, e, { ts: at }) : e;
+      const noRx = !!(item && item.late === true);
+      const rx = noRx ? null : rxOf(ee, now);
       const dl = events.dayLabel(e.ts, now);
       let res;
       if (d) {
@@ -778,10 +784,12 @@
       let rxh;
       if (rx) {
         const chips = rx.at.filter((a) => a.pct != null).map((a) => rxChip(a.label, a.pct)).join('');
-        const live = rx.live ? rxChip('Ahora (' + events.until(e.ts, now).replace(/^hace /, '') + ')', rx.live.pct, 'live') : '';
+        const live = rx.live ? rxChip('Ahora (' + events.until(ee.ts, now).replace(/^hace /, '') + ')', rx.live.pct, 'live') : '';
         rxh = '<div class="ev-rx"><span class="rx-l">BTC desde ' + px(rx.base) + ':</span>' + chips + live + '</div>';
         const v = impact.verdict(d ? d.bias : null, rx, opt);
         if (v) rxh += '<p class="ev-r ev-verdict">' + esc(v) + '</p>';
+      } else if (noRx) {
+        rxh = '<div class="ev-rx"><span class="rx-l">No se mide la reacción de BTC: no se sabe a qué hora salió este dato.</span></div>';
       } else {
         const m = rxMem[e.key];
         rxh = '<div class="ev-rx"><span class="rx-l">' + (m && m.err ? 'No se pudo leer el precio de BTC de ese momento; reintento en un rato.' : 'Leyendo cómo reaccionó BTC…') + '</span></div>';

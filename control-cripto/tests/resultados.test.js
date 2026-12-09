@@ -537,4 +537,5 @@ test('modo prueba y recálculo: no guardan nada', async () => {
   assert.equal(r2.changed, false);
   assert.equal(fs.readFileSync(file, 'utf8'), orig);
   assert.ok(logs.some((l) => /guardado: .*"mom":0\.4/.test(l)));
+  assert.ok(logs.some((l) => /calculado: .*"mom"/.test(l)) && !logs.some((l) => /calculado: .*"(late|at)"/.test(l))); // un evento viejo no es «tarde»
 });

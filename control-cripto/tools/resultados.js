@@ -196,7 +196,7 @@ async function run(opt) {
     // después, no se mide (late). La decisión de la Fed no: su comunicado tiene la fecha en la dirección.
     let when = day;
     const say = (t) => { item.note = item.note ? item.note + ' ' + t : t; };
-    if (lib.RELEASE[e.type]) {
+    if (lib.RELEASE[e.type] && !redo.length) { // al recalcular eventos viejos (para comparar) no aplica
       if (e.type !== 'minutes' && (await noFF())) return { why: WAIT_FF };
       const rel = lib.releaseInfo(e.type, await ff(), day, now);
       if (rel && !rel.on) {

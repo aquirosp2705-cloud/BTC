@@ -40,6 +40,17 @@ main > .views { order: -1; }
 .views button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 body[data-view="liq"] main > :not(.views):not(#banners):not(#view-liq) { display: none !important; }
 body:not([data-view="liq"]) #view-liq { display: none !important; }
+/* «‹ Mi portafolio» fijo abajo mientras ves el mapa (siempre a la vista, al alcance del pulgar) */
+.liq-back {
+  display: none; position: fixed; z-index: 30; left: 50%; transform: translateX(-50%);
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 6px));
+  align-items: center; gap: 6px; min-height: 50px; padding: 10px 22px 10px 14px; cursor: pointer;
+  border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-size: 16px; font-weight: 750; white-space: nowrap; box-shadow: var(--shadow), 0 6px 18px rgba(0, 0, 0, .25);
+}
+.liq-back svg { width: 22px; height: 22px; flex: none; }
+body[data-view="liq"] .liq-back { display: inline-flex; }
+body[data-view="liq"] footer { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .liq-view { display: grid; gap: 18px; }
 
 /* ---------- Mapa ---------- */
@@ -168,3 +179,4 @@ body:not([data-view="liq"]) #view-liq { display: none !important; }
 @media print {
   .views { display: none !important; }
 }
+body[data-view="liq"] > #toasts { bottom: calc(80px + env(safe-area-inset-bottom)); }

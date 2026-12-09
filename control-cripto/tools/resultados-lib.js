@@ -212,14 +212,30 @@ function dissents(s) {
   }
   return out.filter((g) => g.names.length);
 }
-function votes(p) {
-  const m = /Voting for (?:the |this )?(?:FOMC )?(?:monetary policy )?action (?:was|were)\s+(.*?)(?:\.\s*Voting against (?:the |this )?(?:FOMC )?(?:monetary policy )?action (?:was|were)\s+(.*))?$/i.exec(p);
-  if (!m) return null;
-  const yes = names(m[1]);
-  const no = dissents(m[2]);
-  const nNo = no.reduce((a, g) => a + g.names.length, 0);
-  if (!yes.length || yes.length > 12 || yes.length + nNo > 12) return null;
-  return { forN: yes.length, against: no, vote: yes.length + ' a ' + nNo };
+const ACT = '(?:the |this )?(?:FOMC )?(?:monetary policy )?action (?:was|were)\\s+';
+// Hasta el final de la oración (no corta en las iniciales de los nombres: «Lisa D. Cook»)
+const sentence = (s) => String(s || '').split(/(?<!\b[A-Z])\.\s+(?=[A-Z])/)[0];
+/* Votación. Desde 2026 el comunicado dice «approved … by a 10-2 vote» y aparte quién votó en contra; antes listaba
+   también a los que votaron a favor («Voting for the monetary policy action were …»). ps: párrafos del comunicado. */
+function votes(ps) {
+  const all = ps.join(' ');
+  const tally = /approved the following statement for release by an? (\d+)\s*-\s*(\d+) vote/i.exec(all);
+  const agRe = new RegExp('Voting against ' + ACT + '(.*)$', 'i');
+  const agP = ps.find((p) => agRe.test(p));
+  const against = agP ? dissents(sentence(agRe.exec(agP)[1])) : [];
+  const nNo = against.reduce((a, g) => a + g.names.length, 0);
+  if (tally) {
+    const y = +tally[1];
+    const n = +tally[2];
+    if (y < 1 || y + n > 12) return null;
+    return { forN: y, against, vote: y + ' a ' + n };
+  }
+  const forRe = new RegExp('Voting for ' + ACT + '(.*?)(?:\\.\\s*Voting against|$)', 'i');
+  const forP = ps.find((p) => forRe.test(p));
+  if (!forP) return null;
+  const yes = names(forRe.exec(forP)[1]);
+  if (!yes.length || yes.length + nNo > 12) return null;
+  return { forN: yes.length, against, vote: yes.length + ' a ' + nNo };
 }
 
 /* Comunicado (HTML) → { action: 'raise'|'lower'|'hold', lo, hi, amt, forN, against, vote } o null si no se entiende. */
@@ -237,8 +253,7 @@ function parseStatement(html) {
   let amt = m[2] ? rate(m[2]) : null;
   if (amt != null && /basis/i.test(m[3] || '')) amt /= 100;
   const out = { action, lo, hi, amt: action === 'hold' ? 0 : amt, forN: null, against: [], vote: null };
-  const vp = ps.find((p) => /Voting for (?:the |this )?(?:FOMC )?(?:monetary policy )?action/i.test(p));
-  const v = vp ? votes(vp) : null;
+  const v = votes(ps);
   if (v) Object.assign(out, v);
   return out;
 }
@@ -285,11 +300,16 @@ function fomcItem(p, prev, fcHi) {
   return it;
 }
 
-/* Actas: la página existe y es la de esa reunión. meeting: fecha de la reunión ('2026-12-09'). */
+/* Actas: la página existe y es la de esa reunión («Minutes of the Federal Open Market Committee October 27-28, 2026»).
+   meeting: fecha de la decisión ('2026-10-28'). */
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function minutesItem(html, meeting) {
+  const [y, m, d] = String(meeting).split('-').map(Number);
   const t = paragraphs(html).join(' ');
-  if (!/Minutes of the Federal Open Market Committee/i.test(t)) return null;
-  const [, m, d] = String(meeting).split('-').map(Number);
+  const k = t.search(/Minutes of the Federal Open Market Committee\s+[A-Z][a-z]+\s+\d/);
+  if (k < 0) return null;
+  const title = t.slice(k + 45, k + 45 + 60);
+  if (!new RegExp('\\b' + MONTHS_EN[m - 1] + '\\b').test(title) || !new RegExp('\\b' + d + '\\b').test(title) || !title.includes(String(y))) return null;
   return { note: 'Ya están publicadas las actas de la reunión del ' + d + ' de ' + MESES[m - 1] + '.' };
 }
 

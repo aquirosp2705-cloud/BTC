@@ -125,6 +125,18 @@ const ST = {
   hikeNoAmount: '<p>In support of its goals, the Committee decided to raise the target range for the federal funds rate to 5&#8209;1/4 to 5&#8209;1/2&nbsp;percent.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Michelle W. Bowman; Lisa D. Cook; Austan D. Goolsbee; Patrick Harker; Philip N. Jefferson; Neel Kashkari; Lorie K. Logan; and Christopher J. Waller.</p>',
 };
 
+test('comunicado de la Fed con el formato de 2026: «by a 10-2 vote» y aparte quién votó en contra', () => {
+  const p = lib.parseStatement('<p>The Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent, in support of the Federal Reserve&#39;s dual mandate.</p><p>The Federal Open Market Committee approved the following statement for release by a 10 &ndash; 2 vote:</p><p>Voting against the monetary policy action were Lisa D. Cook and Beth M. Hammack, who preferred to raise the target range for the federal funds rate by 1/4 percentage point at this meeting.</p>');
+  assert.equal(p.vote, '10 a 2');
+  assert.deepEqual(p.against, [{ names: ['Lisa D. Cook', 'Beth M. Hammack'], dir: 'raise', amt: 0.25 }]);
+  const q = lib.parseStatement('<p>The Committee decided to raise the target range for the federal funds rate by 1/4 percentage point to 4 to 4-1/4 percent, in support of the Federal Reserve&#39;s dual mandate.</p><p>The Federal Open Market Committee approved the following statement for release by a 12-0 vote:</p>');
+  assert.deepEqual([q.action, q.lo, q.hi, q.amt, q.vote], ['raise', 4, 4.25, 0.25, '12 a 0']);
+  // «Absent and not voting» no es un voto en contra
+  const r = lib.parseStatement('<p>the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent.</p><p>Voting for the monetary policy action were Jerome H. Powell, Chair; John C. Williams, Vice Chair; Michael S. Barr; Susan M. Collins; Lisa D. Cook; Austan D. Goolsbee; Philip N. Jefferson; Alberto G. Musalem; and Jeffrey R. Schmid. Voting against this action were Michelle W. Bowman and Christopher J. Waller, who preferred to lower the target range for the federal funds rate by 1/4 percentage point at this meeting. Absent and not voting was Adriana D. Kugler.</p>');
+  assert.equal(r.vote, '9 a 2');
+  assert.deepEqual(r.against, [{ names: ['Michelle W. Bowman', 'Christopher J. Waller'], dir: 'lower', amt: 0.25 }]);
+});
+
 test('comunicado de la Fed: subida con cuánto subió, votación unánime', () => {
   const p = lib.parseStatement(ST.hike);
   assert.equal(p.action, 'raise');
@@ -189,6 +201,10 @@ test('comunicado de la Fed: subida sin decir cuánto (usa la tasa anterior) y so
 test('actas: la página tiene que ser la de las actas', () => {
   assert.deepEqual(lib.minutesItem('<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>', '2026-10-28'), { note: 'Ya están publicadas las actas de la reunión del 28 de octubre.' });
   assert.equal(lib.minutesItem('<p>Page not found</p>', '2026-10-28'), null);
+  // La de otra reunión no sirve
+  assert.equal(lib.minutesItem('<p>Minutes of the Federal Open Market Committee September 15-16, 2026</p>', '2026-10-28'), null);
+  // Reunión entre dos meses: «January 31-February 1, 2028»
+  assert.ok(lib.minutesItem('<p>Minutes of the Federal Open Market Committee January 31-February 1, 2028 A joint meeting</p>', '2028-02-01'));
 });
 
 test('lo esperado (Forex Factory): números, unidades y el día de Nueva York', () => {
@@ -340,7 +356,7 @@ test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de
   const at = Date.UTC(2026, 10, 18, 19, 5);
   const r1 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, 404]]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r1.added, []);
-  const r2 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3>']]), file, log: () => {}, warn: () => {} });
+  const r2 = await tool.run({ now: at, fetch: fakeFetch([[/fomcminutes20261028/, '<h3>Minutes of the Federal Open Market Committee</h3><p>October 27-28, 2026</p>']]), file, log: () => {}, warn: () => {} });
   assert.deepEqual(r2.added, ['minutes:2026-11-18']);
 });
 

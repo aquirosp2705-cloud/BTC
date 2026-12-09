@@ -30,7 +30,7 @@ const GDP_SURE_MS = 4 * 3600000; // 2.ª y 3.ª estimación del PIB: pasadas 4 h
 
 const SERIES = {
   cpi: { head: 'CPIAUCSL', core: 'CPILFESL', headNsa: 'CPIAUCNS', coreNsa: 'CPILFENS' },
-  ppi: { head: 'PPIFIS', core: 'PPIFDLFE', headNsa: 'PPIFID', coreNsa: 'PPIFDLFENS' },
+  ppi: { head: 'PPIFIS', core: 'PPIFES', headNsa: 'PPIFID', coreNsa: 'PPICOR' }, // = BLS WPSFD4, WPSFD49104, WPUFD4, WPUFD49104
   pce: { head: 'PCEPI', core: 'PCEPILFE' },
   nfp: { pay: 'PAYEMS', un: 'UNRATE' },
   jolts: { s: 'JTSJOL' },

@@ -214,41 +214,46 @@ async function run(opt) {
 /* Muestra qué devuelve cada fuente, para revisar formatos desde GitHub (desde la nube de Claude no se puede). */
 async function probe(fetchFn) {
   const f = fetchFn || globalThis.fetch;
-  const show = (t, n) => String(t).replace(/\r/g, '').split('\n').slice(0, n).join('\n');
-  const tail = (t, n) => String(t).replace(/\r/g, '').trim().split('\n').slice(-n).join('\n');
-  const ids = ['CPIAUCSL', 'CPILFESL', 'CPIAUCNS', 'CPILFENS', 'PPIFIS', 'PPIFID', 'PPIFDLFE', 'PPIFDLFENS', 'WPSFD4', 'WPUFD4', 'WPSFD49104', 'WPUFD49104', 'WPSFD49116', 'PPICOR', 'PCEPI', 'PCEPILFE', 'PAYEMS', 'UNRATE', 'JTSJOL', 'A191RL1Q225SBEA', 'DFEDTARU', 'DFEDTARL'];
-  for (const id of ids) {
+  const pct = (a, b) => (a != null && b != null ? ((a / b - 1) * 100).toFixed(3) : '–');
+  // Inflación al productor: qué serie de «subyacente» coincide con el boletín (m/m oct y sep 2026; 12 meses oct y sep)
+  const ppi = ['PPIFIS', 'PPIFID', 'WPSFD49116', 'WPUFD49116', 'PPICOR', 'PPIFES', 'PPICORE', 'PPIFGS', 'WPSFD4131', 'WPUFD4131', 'PPIDES', 'PPIFDS'];
+  for (const id of ppi) {
     const r = await getText(f, fredUrl(id, '2025-06-01'));
-    console.log('\n=== FRED ' + id + ' → ' + (r.status || r.error));
-    if (r.status === 200) console.log(show(r.text, 2) + '\n…\n' + tail(r.text, 3));
+    const s = r.status === 200 ? lib.parseFredCsv(r.text) : null;
+    if (!s) { console.log('FRED ' + id + ' → ' + (r.status || r.error)); continue; }
+    const v = (d) => s.get(d);
+    console.log('FRED ' + id + ': m/m oct ' + pct(v('2026-10-01'), v('2026-09-01')) + ' · sep ' + pct(v('2026-09-01'), v('2026-08-01')) + ' · 12m oct ' + pct(v('2026-10-01'), v('2025-10-01')) + ' · sep ' + pct(v('2026-09-01'), v('2025-09-01')));
   }
-  const pages = [
-    ['statement 2026-12-09', URLS.statement('2026-12-09')],
-    ['statement 2026-10-28', URLS.statement('2026-10-28')],
-    ['statement 2025-10-29', URLS.statement('2025-10-29')],
-    ['statement 2025-09-17', URLS.statement('2025-09-17')],
-    ['statement 2025-07-30', URLS.statement('2025-07-30')],
-    ['statement 2023-07-26', URLS.statement('2023-07-26')],
-  ];
-  for (const [name, url] of pages) {
-    const r = await getText(f, url);
-    console.log('\n=== ' + name + ' → ' + (r.status || r.error));
+  // BLS API v1 (sin clave)
+  try {
+    const ids = ['WPSFD4', 'WPUFD4', 'WPSFD49104', 'WPUFD49104', 'WPSFD49116', 'WPUFD49116'];
+    const r = await f('https://api.bls.gov/publicAPI/v1/timeseries/data/', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify({ seriesid: ids, startyear: '2025', endyear: '2026' }), signal: AbortSignal.timeout(25000) });
+    const t = await r.text();
+    console.log('BLS API v1 → ' + r.status + ' ' + t.slice(0, 160).replace(/\s+/g, ' '));
+    let j = null;
+    try { j = JSON.parse(t); } catch (e) { /* no es JSON */ }
+    for (const se of (j && j.Results && j.Results.series) || []) {
+      const m = new Map(se.data.map((x) => [x.year + '-' + x.period.slice(1) + '-01', +x.value]));
+      const v = (d) => (m.has(d) ? m.get(d) : null);
+      console.log('BLS ' + se.seriesID + ': ' + se.data.slice(0, 3).map((x) => x.year + x.period + '=' + x.value).join(' ') + ' | m/m oct ' + pct(v('2026-10-01'), v('2026-09-01')) + ' · sep ' + pct(v('2026-09-01'), v('2026-08-01')) + ' · 12m oct ' + pct(v('2026-10-01'), v('2025-10-01')) + ' · sep ' + pct(v('2026-09-01'), v('2025-09-01')));
+    }
+  } catch (e) { console.log('BLS API v1 → ' + e.message); }
+  // Comunicados de 2026: cómo viene la votación
+  for (const d of ['2026-12-09', '2026-10-28']) {
+    const r = await getText(f, URLS.statement(d));
+    console.log('\n=== statement ' + d + ' → ' + (r.status || r.error));
     if (r.status !== 200) continue;
-    const ps = lib.paragraphs(r.text);
-    for (const p of ps) if (/target range for the federal funds rate|Voting (?:for|against)/i.test(p) && p.length < 1500) console.log('  ¶ ' + p);
+    lib.paragraphs(r.text).forEach((p, i) => { if (/vot|Powell|Chair/i.test(p)) console.log('  ¶' + i + ' [' + p.length + '] ' + p.slice(0, 900)); });
+    const k = r.text.indexOf('Powell');
+    if (k >= 0) console.log('  HTML: ' + r.text.slice(Math.max(0, k - 700), k + 900).replace(/\s+/g, ' '));
     console.log('  → ' + JSON.stringify(lib.parseStatement(r.text)));
   }
+  // Actas: el título de la página
   const mn = await getText(f, URLS.minutes('2026-10-28'));
   console.log('\n=== minutes 2026-10-28 → ' + (mn.status || mn.error));
-  if (mn.status === 200) { console.log('  ' + lib.paragraphs(mn.text).slice(0, 12).join(' | ').slice(0, 900)); console.log('  → ' + JSON.stringify(lib.minutesItem(mn.text, '2026-10-28'))); }
-  for (const url of [URLS.ff, 'https://nfs.faireconomy.media/ff_calendar_nextweek.json']) {
-    const r = await getText(f, url);
-    console.log('\n=== ' + url + ' → ' + (r.status || r.error));
-    if (r.status !== 200) { console.log(show(r.text, 5)); continue; }
-    let a = null;
-    try { a = JSON.parse(r.text); } catch (e) { console.log('no es JSON: ' + show(r.text, 5)); }
-    if (Array.isArray(a)) for (const x of a.filter((v) => v && v.country === 'USD')) console.log('  ' + JSON.stringify(x));
-  }
+  if (mn.status === 200) lib.paragraphs(mn.text).forEach((p, i) => { if (/Minutes of the Federal Open Market Committee/i.test(p)) console.log('  ¶' + i + ' ' + p.slice(0, 400)); });
+  const nf = await getText(f, URLS.minutes('2026-12-09'));
+  console.log('=== minutes 2026-12-09 (todavía no publicadas) → ' + (nf.status || nf.error) + ' ' + String(nf.text).slice(0, 120).replace(/\s+/g, ' '));
 }
 
 function args(argv) {

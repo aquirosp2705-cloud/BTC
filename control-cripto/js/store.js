@@ -7,8 +7,15 @@
   const PKEY = 'cc:prefs:v1';
   const isNum = calc.isNum;
 
+  // Marca de «compras ya pasadas a pagarse con el disponible» (ver normalize). Va en la fracción de `created` (.5 ms,
+  // invisible) y no en un campo nuevo: una versión vieja de la app que siga abierta en otro dispositivo descarta los
+  // campos que no conoce y reescribe v:1, pero conserva `created` tal cual.
+  const CASH_MARK = 0.5;
+  const cashMarked = (t) => isNum(t) && Math.abs(t - Math.floor(t) - CASH_MARK) < 1e-6;
+  const withCashMark = (t) => Math.floor(isNum(t) ? t : Date.now()) + CASH_MARK;
+
   const blank = () => ({
-    v: 2, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], orders: [], demo: false, created: Date.now(),
+    v: 2, cash: 0, realized: 0, positions: {}, watch: ['BTC', 'ETH', 'SOL'], coins: {}, history: [], orders: [], demo: false, created: withCashMark(Date.now()),
   });
   const DEFAULT_PREFS = {
     theme: 'auto', numStyle: 'en', rangeTab: 'all', privacy: false, sort: { key: 'value', dir: -1 },
@@ -79,10 +86,13 @@
       if (!isNum(r.usd)) r.usd = r.qty * r.price;
       return r;
     }).filter((o) => o.sym && o.price > 0 && o.qty > 0) : [];
-    // Datos v1: la casilla «Pagar con mi disponible» de las órdenes de compra venía desmarcada, así que casi ninguna
-    // quedaba reservada y el «en órdenes» del disponible salía menor que la suma real. Al pasar a v2 (una sola vez)
-    // las compras pendientes se pagan con el disponible; desde ahí se respeta lo que la persona marque en cada orden.
-    if (!(num(raw.v, 1) >= 2) && s.cash > 0) for (const o of s.orders) if (o.side === 'buy') o.cash = true;
+    // Hasta la v1 la casilla «Pagar con mi disponible» de las órdenes de compra venía desmarcada, así que casi ninguna
+    // quedaba reservada y el «en órdenes» del disponible salía menor que la suma real. Una sola vez por conjunto de datos
+    // las compras pendientes pasan a pagarse con el disponible; desde ahí se respeta lo que la persona marque en cada
+    // orden. «Ya pasó» = v ≥ 2 o la marca en `created`, que sobrevive aunque una versión vieja reescriba los datos como v:1.
+    const migrated = num(raw.v, 1) >= 2 || cashMarked(s.created);
+    if (!migrated && s.cash > 0) for (const o of s.orders) if (o.side === 'buy') o.cash = true;
+    s.created = withCashMark(s.created);
     return s;
   }
 

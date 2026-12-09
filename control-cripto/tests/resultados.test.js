@@ -9,6 +9,10 @@ const tool = require('../tools/resultados.js');
 const events = require('../js/events.js');
 const impact = require('../js/impact.js');
 
+// Copia fija de data/resultados.json del 9-dic-2026 (hasta la Fed de ese día). Las pruebas de «qué falta» y de las pasadas
+// completas usan esta copia, no el archivo real: el real cambia cada vez que la tarea automática guarda un resultado.
+const FIXTURE = path.join(__dirname, 'fixtures', 'resultados.json');
+
 // Serie mensual de FRED a partir de un índice que crece `g` % por mes desde `start` (con algunos meses a mano).
 function monthly(from, to, start, g, over) {
   const lines = ['observation_date,X'];
@@ -232,7 +236,7 @@ test('lo esperado (Forex Factory): números, unidades y el día de Nueva York', 
 test('qué falta buscar: ya salió (con unos minutos de margen), sin resultado y de las últimas 3 semanas', () => {
   const now = Date.UTC(2026, 11, 10, 13, 40); // 08:40 de Nueva York del 10-dic: el IPC salió hace 10 min
   const evs = events.all(now);
-  const R = require('../data/resultados.json').items;
+  const R = require('./fixtures/resultados.json').items;
   assert.deepEqual(lib.pending(evs, R, now).map((e) => e.key), ['cpi:2026-12-10']);
   assert.deepEqual(lib.pending(evs, R, Date.UTC(2026, 11, 10, 13, 33)).map((e) => e.key), []); // salió hace 3 min
   // Nunca vuelve a buscar los que ya tienen resultado, ni los de hace más de 3 semanas
@@ -285,7 +289,7 @@ function fakeFetch(map) {
 test('pasada completa: encuentra el IPC, le suma lo esperado, lo guarda y no toca lo demás', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
   const file = path.join(dir, 'resultados.json');
-  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  const orig = fs.readFileSync(FIXTURE, 'utf8');
   fs.writeFileSync(file, orig);
   const head = monthly('2023-12-01', '2026-11-01', 300, 0.3, { '2026-11-01': 336.0, '2026-10-01': 335.0 });
   const f = fakeFetch([
@@ -322,7 +326,7 @@ test('pasada completa: encuentra el IPC, le suma lo esperado, lo guarda y no toc
 test('pasada completa: si FRED todavía no tiene el mes o no responde, no guarda nada y lo intenta después', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
   const file = path.join(dir, 'resultados.json');
-  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  const orig = fs.readFileSync(FIXTURE, 'utf8');
   fs.writeFileSync(file, orig);
   const old = monthly('2023-12-01', '2026-10-01', 300, 0.3);
   const logs = [];
@@ -338,7 +342,7 @@ test('pasada completa: si FRED todavía no tiene el mes o no responde, no guarda
 test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de su página', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
   const file = path.join(dir, 'resultados.json');
-  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8'));
+  const data = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   delete data.items['fomc:2026-12-09'];
   fs.writeFileSync(file, JSON.stringify(data));
   const f = fakeFetch([
@@ -363,7 +367,7 @@ test('pasada completa: la decisión de la Fed sale del comunicado; las actas, de
 test('modo prueba y recálculo: no guardan nada', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-'));
   const file = path.join(dir, 'resultados.json');
-  const orig = fs.readFileSync(path.join(__dirname, '..', 'data', 'resultados.json'), 'utf8');
+  const orig = fs.readFileSync(FIXTURE, 'utf8');
   fs.writeFileSync(file, orig);
   const head = monthly('2023-12-01', '2026-11-01', 300, 0.3);
   const f = fakeFetch([[/fred/, head]]);

@@ -154,7 +154,14 @@
     document.body.dataset.view = on ? 'liq' : 'port';
     $$('[data-view]', nav).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === (on ? 'liq' : 'port'))));
     if (fromUser) {
-      try { history.replaceState(null, '', location.pathname + location.search + (on ? HASH : '')); } catch (e) { /* sin historial */ }
+      // Entrar al mapa guarda un paso en el historial: el gesto de volver del iPhone o el botón atrás regresan al portafolio
+      const url = location.pathname + location.search + (on ? HASH : '');
+      const st = history.state || {};
+      try {
+        if (on) { if (!st.ccLiq) history.pushState({ ccLiq: 1 }, '', url); }
+        else if (st.ccLiq) history.back();
+        else history.replaceState(null, '', url);
+      } catch (e) { /* sin historial */ }
       window.scrollTo(0, 0);
     }
     if (on) {
@@ -167,6 +174,13 @@
     const b = e.target.closest('[data-view]');
     if (b) setView(b.dataset.view, true);
   });
+  // Botón fijo abajo, siempre a la vista mientras ves el mapa
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'liq-back';
+  backBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Mi portafolio</span>';
+  backBtn.addEventListener('click', () => setView('port', true));
+  document.body.appendChild(backBtn);
   window.addEventListener('hashchange', () => setView(location.hash === HASH ? 'liq' : 'port'));
 
   /* ---------- Datos ---------- */

@@ -15,6 +15,7 @@
     pencil: P('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/>'),
     trash: P('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
     x: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+    back: P('<path d="M15 5l-7 7 7 7"/>'),
     eye: P('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     eyeOff: P('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
     sun: P('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
@@ -623,6 +624,54 @@
 
   /* ---------------- Diálogos ---------------- */
   function openDlg(id) { const d = $('#' + id); if (!d.open) d.showModal(); return d; }
+
+  /* ---------------- Volver al portafolio ----------------
+     Las hojas que tapan la pantalla (detalle de la moneda y velas) guardan un paso en el historial al abrirse.
+     Así el gesto de volver del iPhone (deslizar desde el borde izquierdo), el botón «atrás» de Android o del
+     navegador y la tecla Esc las cierran en orden, en vez de dejarte atrapada o salir de la app. */
+  const sheetNav = []; // hojas abiertas, de abajo hacia arriba
+  const navDepth = () => (history.state && history.state.ccSheet) || 0;
+  let navAt = 0; // en qué paso del historial creemos estar
+  if (navDepth()) { try { history.replaceState(null, ''); } catch (e) { /* sin historial */ } }
+  function openSheet(id) {
+    const d = $('#' + id);
+    if (d.open) return d;
+    d.showModal();
+    sheetNav.push(id);
+    try { history.pushState({ ccSheet: sheetNav.length }, ''); navAt = sheetNav.length; } catch (e) { /* sin historial */ }
+    return d;
+  }
+  /* Deja abiertas solo las primeras `keep` hojas y quita sus pasos del historial de una sola vez */
+  function sheetTrim(keep) {
+    const gone = sheetNav.splice(keep);
+    for (const id of gone.reverse()) { const d = $('#' + id); if (d.open) d.close(); }
+    const back = navAt - keep;
+    navAt = Math.min(navAt, keep);
+    if (back > 0) { try { history.go(-back); } catch (e) { /* sin historial */ } }
+  }
+  const toPortfolio = () => { sheetTrim(0); $$('dialog.sheet[open]').forEach((d) => d.close()); };
+  $$('dialog.sheet').forEach((d) => d.addEventListener('close', () => { const i = sheetNav.indexOf(d.id); if (i >= 0) sheetTrim(i); }));
+  window.addEventListener('popstate', () => {
+    const depth = navDepth();
+    navAt = depth;
+    if (sheetNav.length <= depth) return;
+    // Volver con el gesto o el botón atrás: se cierra también lo que estaba abierto encima (comprar, vender…)
+    $$('dialog.modal[open]').forEach((d) => { if (d.id !== 'dlg-conflict') d.close(); });
+    for (const id of sheetNav.splice(depth).reverse()) { const d = $('#' + id); if (d.open) d.close(); }
+  });
+  /* Volver siempre a la vista, arriba y abajo de las hojas: «‹ Portafolio» y, en las velas, «‹ Mi posición en BTC»
+     (o «Detalle de …» si solo la sigues). La barra de abajo queda fija: no se va al bajar por el estudio. */
+  const backOneLabel = (sym) => (store.state.positions[sym] ? 'Mi posición en ' : 'Detalle de ') + sym;
+  function sheetNavHTML(sym) {
+    return '<nav class="sheet-nav" aria-label="Volver">' +
+      '<button type="button" class="back-btn" data-back="all">' + ICON.back + '<span>Portafolio</span></button>' +
+      (sym ? '<button type="button" class="back-2" data-back="one">' + esc(backOneLabel(sym)) + '</button>' : '') + '</nav>';
+  }
+  function sheetFootHTML(sym) {
+    return '<nav class="sheet-foot" aria-label="Volver">' +
+      (sym ? '<button type="button" class="btn back-end" data-back="one" aria-label="' + esc(backOneLabel(sym)) + '">' + ICON.back + '<span>' + (store.state.positions[sym] ? 'Mi posición' : 'Detalle') + '</span></button>' : '') +
+      '<button type="button" class="btn back-end main" data-back="all">' + ICON.back + '<span>' + (sym ? 'Portafolio' : 'Volver al portafolio') + '</span></button></nav>';
+  }
   function localInput(ts) {
     const d = new Date(ts);
     const p = (n) => String(n).padStart(2, '0');
@@ -1074,7 +1123,7 @@
     if (!store.tracked().includes(sym)) return;
     detailSym = sym;
     renderDetail();
-    openDlg('dlg-detail');
+    openSheet('dlg-detail');
     loadChart();
   }
 
@@ -1089,9 +1138,9 @@
     const range = store.prefs.chartRange || 'd30';
     const avg = avgOf(sym);
     const src = r.q.src === 'binance' ? 'Binance · ' + meta.pair : r.q.src === 'cg' ? 'CoinGecko (respaldo)' : r.q.src === 'fixed' ? 'Estable ≈ 1 USD' : 'Sin fuente de precios';
-    let h = '<div class="sheet-h">' + coinCell(sym, meta.name + ' · ' + src) +
+    let h = '<div class="sheet-top">' + sheetNavHTML() + '<div class="sheet-h">' + coinCell(sym, meta.name + ' · ' + src) +
       '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
-      '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
+      '</div></div><div class="sheet-b">';
     const canCandles = r.q.src === 'binance' || r.q.src === 'cg';
     h += '<section><div class="sec-t">Precio<span class="grow"></span><div class="seg" id="chart-tabs" role="group" aria-label="Periodo del gráfico">' +
       calc.PERIODS.map((p) => '<button type="button" data-crange="' + p.id + '" aria-pressed="' + (p.id === range) + '">' + p.long + '</button>').join('') + '</div></div>' +
@@ -1111,7 +1160,7 @@
     h += '</tbody></table></div><p class="muted small" style="margin-top:8px">● precio actual dentro del rango' + (isNum(avg) ? ' · | tu precio promedio' : '') + '. Variación = precio actual frente a la apertura del periodo.</p></section>';
     if (pos) {
       const stat = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
-      h += '<section><div class="sec-t">Tu posición</div><dl class="stats-grid">' +
+      h += '<section id="d-pos"><div class="sec-t">Tu posición</div><dl class="stats-grid">' +
         stat('Monedas', '<span class="pv">' + esc(fmt.qty(pos.qty) + ' ' + sym) + '</span>') +
         stat('Invertido', '<span class="pv">' + esc(fmt.usd(pos.invested)) + '</span>') +
         stat('Precio promedio', '<span class="pv">' + esc(fmt.price(avg)) + '</span>') +
@@ -1137,7 +1186,7 @@
         '<button type="button" class="btn" data-act="order" data-sym="' + esc(sym) + '">' + ICON.target + 'Orden de trading</button>' +
         '<button type="button" class="btn" data-act="unwatch" data-sym="' + esc(sym) + '">Dejar de seguir</button></div>';
     }
-    h += '</div>';
+    h += '</div>' + sheetFootHTML();
     $('#detail-in').innerHTML = h;
   }
 
@@ -1210,7 +1259,7 @@
     candleSym = sym;
     candleData = null;
     renderCandlesShell();
-    openDlg('dlg-candles');
+    openSheet('dlg-candles');
     loadCandles();
   }
 
@@ -1220,9 +1269,9 @@
     const meta = store.coinMeta(sym);
     const tf = candleTf();
     const hasPos = isNum(avgOf(sym));
-    let h = '<div class="sheet-h">' + coinCell(sym, 'Velas japonesas · ' + meta.name) +
+    let h = '<div class="sheet-top">' + sheetNavHTML(sym) + '<div class="sheet-h">' + coinCell(sym, 'Velas japonesas · ' + meta.name) +
       '<div class="px">' + L('price|' + sym, 'live-price', 'b') + '<span>' + L('chg24|' + sym, 'chg') + ' <span class="muted small">24h</span></span></div>' +
-      '<button type="button" class="icon-btn" data-close aria-label="Cerrar">' + ICON.x + '</button></div><div class="sheet-b">';
+      '</div></div><div class="sheet-b">';
     h += '<section><div class="c-ctrl">' +
       '<div class="c-ctrl-g"><span class="c-lab" id="tf-lab">Cada vela dura</span><div class="seg tf-seg" id="tf-tabs" role="group" aria-labelledby="tf-lab">' +
       study.TFS.map((t) => '<button type="button" data-tf="' + t.id + '" aria-pressed="' + (t.id === tf) + '">' + t.label + '</button>').join('') +
@@ -1241,7 +1290,7 @@
       '<details class="how"><summary>¿Cómo leer una vela?</summary><div class="how-in">' + candleHowSVG() +
       '<p>Cada vela resume el precio durante un tiempo (15 minutos, 1 hora, 1 día…). <b class="up">Verde</b>: cerró más arriba de lo que abrió (subió). <b class="down">Roja</b>: cerró más abajo (bajó). ' +
       'El cuerpo va de la apertura al cierre; las líneas finas (mechas) marcan el precio más alto y el más bajo de ese tiempo. Toca o desliza el dedo sobre el gráfico para ver cada vela.</p></div></details></section>';
-    h += '<section id="c-study" aria-live="polite"><p class="muted small">Preparando el estudio…</p></section></div>';
+    h += '<section id="c-study" aria-live="polite"><p class="muted small">Preparando el estudio…</p></section></div>' + sheetFootHTML(sym);
     $('#candles-in').innerHTML = h;
   }
 
@@ -2478,6 +2527,16 @@
     const t = e.target;
     const close = t.closest('[data-close]');
     if (close) { close.closest('dialog').close(); return; }
+    const back = t.closest('[data-back]');
+    if (back) {
+      if (back.dataset.back === 'all') { toPortfolio(); return; }
+      const dlg = back.closest('dialog');
+      dlg.close();
+      // Desde las velas, «Mi posición» te deja en tu posición dentro del detalle de la moneda
+      const pos = dlg.id === 'dlg-candles' && $('#d-pos');
+      if (pos) pos.scrollIntoView({ block: 'start' });
+      return;
+    }
     const sortB = t.closest('[data-sort]');
     if (sortB) {
       const k = sortB.dataset.sort;

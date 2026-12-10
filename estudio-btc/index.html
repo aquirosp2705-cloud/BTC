@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Estudio BTC</title>
+  <meta name="description" content="La historia del precio de bitcoin desde 2010: velas, subidas y caídas, inversionistas que entraron en distintas fechas y un analista que lo explica.">
+  <meta name="theme-color" content="#eef2f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070d1a" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="css/estudio.css?v=1">
+  <script>
+    try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
+  </script>
+</head>
+<body>
+<div class="pagina">
+  <header class="top">
+    <div class="marca">
+      <img src="icon.svg" alt="" class="logo" width="40" height="40">
+      <div>
+        <h1>Estudio BTC</h1>
+        <p class="sub">La historia del precio de bitcoin desde 2010, explicada</p>
+      </div>
+    </div>
+    <div class="top-der">
+      <div class="vivo" id="vivo" data-estado="cargando"><span class="luz" aria-hidden="true"></span><span id="vivoTxt">Cargando datos…</span></div>
+      <button type="button" id="btnTema" class="btn icono" aria-label="Cambiar entre tema claro y oscuro" title="Tema claro u oscuro">◐</button>
+    </div>
+  </header>
+
+  <section class="panel filtros" aria-label="Periodo de estudio">
+    <div class="filtros-fila">
+      <div class="fechas">
+        <label class="campo"><span>Desde</span><input type="date" id="fDesde" required></label>
+        <label class="campo"><span>Hasta</span><input type="date" id="fHasta" required></label>
+      </div>
+      <div class="chips" id="atajos" role="group" aria-label="Atajos de periodo"></div>
+    </div>
+    <p class="filtros-desc" id="periodoTxt"></p>
+  </section>
+
+  <main class="rejilla" id="rejilla">
+    <section class="kpis" id="kpis" aria-label="Resumen del periodo"></section>
+
+    <section class="panel tarjeta" id="secGrafico" aria-labelledby="tGrafico">
+      <div class="cab">
+        <h2 id="tGrafico">Velas del precio</h2>
+        <div class="controles">
+          <div class="seg" id="segVela" role="group" aria-label="Duración de cada vela"></div>
+          <div class="seg" id="segEscala" role="group" aria-label="Escala del precio"></div>
+          <div class="seg" role="group" aria-label="Mover o acercar el periodo">
+            <button type="button" data-mover="-1" title="Ver el tramo anterior" aria-label="Ver el tramo anterior">◀</button>
+            <button type="button" data-zoom="2" title="Alejar" aria-label="Alejar">−</button>
+            <button type="button" data-zoom="0.5" title="Acercar" aria-label="Acercar">+</button>
+            <button type="button" data-mover="1" title="Ver el tramo siguiente" aria-label="Ver el tramo siguiente">▶</button>
+          </div>
+        </div>
+      </div>
+      <div class="capas" id="capas" role="group" aria-label="Qué mostrar en el gráfico"></div>
+      <div class="lienzo alto-l"><canvas id="cvVelas" tabindex="0" role="img" aria-label="Gráfico de velas del precio de BTC en el periodo elegido"></canvas><div class="tip" id="tipVelas" hidden></div></div>
+      <p class="nota" id="notaVelas"></p>
+      <details class="desplegable" id="detHechos"><summary id="sumHechos">Hechos importantes del periodo</summary><div class="tabla-scroll" id="tablaHechos"></div></details>
+      <details class="desplegable" id="detTablaVelas"><summary>Ver las velas en una tabla</summary><div class="tabla-scroll" id="tablaVelas"></div></details>
+    </section>
+
+    <section class="panel tarjeta" id="secInv" aria-labelledby="tInv">
+      <div class="cab"><h2 id="tInv">Inversionistas</h2></div>
+      <p class="nota">Elige el día en que entró cada inversionista y cuánto puso. Si quieres revisarlo hasta una fecha, ponla en «Revisar hasta»; si la dejas vacía, lo sigo hasta hoy. Hasta 5 a la vez. También puedes tocar una vela del gráfico y elegir «+ Inversionista que entró aquí».</p>
+      <div class="lista-inv" id="listaInv"></div>
+      <div class="inv-acciones">
+        <button type="button" class="btn primario" id="btnAgregarInv">+ Agregar inversionista</button>
+        <div class="chips" id="atajosInv" role="group" aria-label="Agregar un inversionista en una fecha clave"></div>
+      </div>
+      <h3>Cómo se movió la inversión de cada uno</h3>
+      <div class="leyenda" id="leyendaInv"></div>
+      <div class="lienzo alto-m"><canvas id="cvInv" role="img" aria-label="Ganancia o pérdida de cada inversionista desde el día en que entró"></canvas><div class="tip" id="tipInv" hidden></div></div>
+      <p class="nota">Cada línea arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
+      <div class="tabla-scroll" id="tablaInv"></div>
+    </section>
+
+    <aside class="panel analista" id="analista" aria-labelledby="tAn">
+      <div class="an-cab">
+        <div class="an-avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent)"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/><path d="M7 7l3-2 6 6 4-3"/></svg>
+        </div>
+        <div class="an-tit"><h2 id="tAn">El analista</h2><p class="nota" id="anEstado">Esperando los datos…</p></div>
+        <div class="an-btns">
+          <button type="button" class="btn chico" id="btnTodo">Mostrar todo</button>
+          <button type="button" class="btn chico" id="btnCopiar">Copiar</button>
+        </div>
+      </div>
+      <nav class="an-indice" id="anIndice" aria-label="Secciones del análisis"></nav>
+      <div class="an-texto" id="anTexto"></div>
+    </aside>
+
+    <section class="panel tarjeta" id="secMovs" aria-labelledby="tMovs">
+      <div class="cab">
+        <h2 id="tMovs">Las subidas y caídas más fuertes</h2>
+        <label class="campo en-linea"><span>Contar movimientos de al menos</span>
+          <select id="selUmbral">
+            <option value="auto">Automático</option>
+            <option value="5">5%</option>
+            <option value="10">10%</option>
+            <option value="20">20%</option>
+            <option value="30">30%</option>
+            <option value="50">50%</option>
+          </select>
+        </label>
+      </div>
+      <p class="nota" id="notaMovs"></p>
+      <div class="dos">
+        <div><h3>Mayores subidas</h3><div class="tabla-scroll" id="tablaSubidas"></div></div>
+        <div><h3>Mayores caídas</h3><div class="tabla-scroll" id="tablaCaidas"></div></div>
+      </div>
+      <div class="dos">
+        <div><h3 id="hVelasSube">Velas con mayor subida</h3><div class="tabla-scroll" id="tablaVelasSube"></div></div>
+        <div><h3 id="hVelasBaja">Velas con mayor caída</h3><div class="tabla-scroll" id="tablaVelasBaja"></div></div>
+      </div>
+    </section>
+
+    <section class="panel tarjeta" id="secCoh" aria-labelledby="tCoh">
+      <div class="cab"><h2 id="tCoh">Compradores y vendedores</h2></div>
+      <div class="presion" id="presion"></div>
+      <h3 id="hCoh">Cómo les fue a los que compraron en cada mes</h3>
+      <p class="nota" id="notaCoh"></p>
+      <div class="tabla-scroll" id="tablaCoh"></div>
+      <div class="dos" id="picos"></div>
+    </section>
+
+    <section class="panel tarjeta" id="secHist" aria-labelledby="tHist">
+      <div class="cab"><h2 id="tHist">Lo que enseña la historia</h2></div>
+      <h3>¿Qué tan seguido se ganaba según el tiempo que se mantuvo?</h3>
+      <p class="nota">Cuento cada día desde julio de 2010 como un posible día de compra y miro si, al cumplirse el plazo, se estaba ganando.</p>
+      <div class="tabla-scroll" id="tablaProb"></div>
+      <h3>Rendimiento de cada año</h3>
+      <div class="anios" id="anios"></div>
+      <div class="dos">
+        <div><h3>Ciclos de halving</h3><div class="tabla-scroll" id="tablaCiclos"></div></div>
+        <div><h3>Caídas de más de 50% desde un máximo</h3><div class="tabla-scroll" id="tablaCaidasHist"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <p id="pieDatos">Datos: Mt. Gox (vía bitcoinity, 2010–2013), Bitstamp (2013–2017) y Binance (desde 2017), completados en vivo. Fechas en hora UTC.</p>
+    <p>Estudio educativo basado en precios históricos: no es asesoría financiera.</p>
+    <label class="campo en-linea"><span>Números</span>
+      <select id="selEstilo"><option value="en">1,234.56</option><option value="es">1.234,56</option></select>
+    </label>
+  </footer>
+</div>
+
+<script src="js/formato.js?v=1"></script>
+<script src="js/eventos.js?v=1"></script>
+<script src="js/analisis.js?v=1"></script>
+<script src="js/analista.js?v=1"></script>
+<script src="js/grafico.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>

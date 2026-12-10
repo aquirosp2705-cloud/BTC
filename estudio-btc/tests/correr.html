@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pruebas · Estudio BTC</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; color: #0b1424; }
+    .ok { color: #057a37; }
+    .mal { color: #cc2936; }
+    li { margin: 4px 0; }
+    small { display: block; color: #4f5d76; }
+  </style>
+</head>
+<body>
+  <h1>Pruebas del Estudio BTC</h1>
+  <p id="resumen">Corriendo…</p>
+  <ol id="lista"></ol>
+  <script src="../js/formato.js"></script>
+  <script src="../js/eventos.js"></script>
+  <script src="../js/analisis.js"></script>
+  <script src="../js/analista.js"></script>
+  <script src="pruebas.js"></script>
+  <script>
+    const lista = document.getElementById('lista');
+    window.correrPruebas((r) => {
+      const li = document.createElement('li');
+      li.className = r.ok ? 'ok' : 'mal';
+      li.textContent = (r.ok ? '✔ ' : '✘ ') + r.nombre;
+      if (!r.ok) { const s = document.createElement('small'); s.textContent = r.error; li.appendChild(s); }
+      lista.appendChild(li);
+    }).then((res) => {
+      const mal = res.filter((r) => !r.ok).length;
+      const p = document.getElementById('resumen');
+      p.textContent = (res.length - mal) + ' de ' + res.length + ' pruebas pasaron';
+      p.className = mal ? 'mal' : 'ok';
+      document.title = (mal ? '✘ ' : '✔ ') + p.textContent;
+    });
+  </script>
+</body>
+</html>

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="css/estudio.css?v=1">
+  <link rel="stylesheet" href="css/estudio.css?v=2">
   <script>
     try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
   </script>
@@ -31,6 +31,13 @@
     </div>
   </header>
 
+  <nav class="vistas" role="tablist" aria-label="Pestañas">
+    <button type="button" role="tab" id="tabEstudio" data-vista="estudio" aria-controls="vistaEstudio" aria-selected="true">Estudio del precio</button>
+    <button type="button" role="tab" id="tabRent" data-vista="rent" aria-controls="vistaRent" aria-selected="false" tabindex="-1">Rentabilidad anual</button>
+  </nav>
+
+  <main>
+  <div id="vistaEstudio" role="tabpanel" aria-labelledby="tabEstudio">
   <section class="panel filtros" aria-label="Periodo de estudio">
     <div class="filtros-fila">
       <div class="fechas">
@@ -42,7 +49,7 @@
     <p class="filtros-desc" id="periodoTxt"></p>
   </section>
 
-  <main class="rejilla" id="rejilla">
+  <div class="rejilla" id="rejilla">
     <section class="kpis" id="kpis" aria-label="Resumen del periodo"></section>
 
     <section class="panel tarjeta" id="secGrafico" aria-labelledby="tGrafico">
@@ -79,6 +86,7 @@
       <div class="lienzo alto-m"><canvas id="cvInv" role="img" aria-label="Ganancia o pérdida de cada inversionista desde el día en que entró"></canvas><div class="tip" id="tipInv" hidden></div></div>
       <p class="nota">Cada línea arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
       <div class="tabla-scroll" id="tablaInv"></div>
+      <p class="nota"><button type="button" class="enlace" data-ir="rent">Ver la ganancia por año de cada uno y compararla con un depósito →</button></p>
     </section>
 
     <aside class="panel analista" id="analista" aria-labelledby="tAn">
@@ -142,6 +150,54 @@
         <div><h3>Caídas de más de 50% desde un máximo</h3><div class="tabla-scroll" id="tablaCaidasHist"></div></div>
       </div>
     </section>
+  </div>
+  </div>
+
+  <div id="vistaRent" role="tabpanel" aria-labelledby="tabRent" hidden>
+    <section class="panel filtros" aria-label="Con qué se compara">
+      <div class="filtros-fila">
+        <label class="campo en-linea tasa"><span>Comparar con un depósito al</span><input type="text" id="tasaDep" inputmode="decimal" autocomplete="off" aria-describedby="tasaAyuda"><span>% anual compuesto</span></label>
+      </div>
+      <p class="filtros-desc" id="tasaAyuda">Uso los inversionistas de la pestaña «Estudio del precio» (ahí se agregan, se quitan o se cambian). Para cada uno: su ganancia repartida entre los años que la mantuvo, y lo que tendría si ese mismo dinero hubiera estado en un depósito a interés compuesto.</p>
+      <p class="error-campo" id="tasaError" hidden>Escribe una tasa entre 0 y 100, por ejemplo 4 o 4.5.</p>
+    </section>
+
+    <div class="rejilla">
+      <section class="panel tarjeta" id="rentVacio" hidden><p class="vacio" id="rentVacioTxt"></p></section>
+
+      <section class="kpis" id="rentKpis" aria-label="Resumen de la comparación"></section>
+
+      <section class="panel tarjeta" id="secRentTabla" aria-labelledby="tRentTabla">
+        <div class="cab"><h2 id="tRentTabla">Rentabilidad de cada inversionista</h2></div>
+        <div class="tabla-scroll" id="tablaRent"></div>
+        <p class="notas-pie" id="notasRent"></p>
+      </section>
+
+      <section class="panel tarjeta" id="secRentBarras" aria-labelledby="tRentBarras">
+        <div class="cab"><h2 id="tRentBarras">Rentabilidad anual compuesta frente al depósito</h2></div>
+        <div class="lienzo" id="lienzoBarras"><canvas id="cvBarras" role="img" aria-label="Rentabilidad anual compuesta de cada inversionista frente a la tasa del depósito"></canvas><div class="tip" id="tipBarras" hidden></div></div>
+        <p class="nota" id="notaBarras"></p>
+      </section>
+
+      <section class="panel tarjeta" id="secRentDia" aria-labelledby="tRentDia">
+        <div class="cab"><h2 id="tRentDia">Día a día: su inversión en BTC frente al mismo dinero en el depósito</h2></div>
+        <div class="leyenda" id="leyendaRent"></div>
+        <div class="minis" id="minis"></div>
+        <p class="nota">Cada gráfico arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
+      </section>
+
+      <aside class="panel analista" id="anRent" aria-labelledby="tAnRent">
+        <div class="an-cab">
+          <div class="an-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent)"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/><path d="M7 7l3-2 6 6 4-3"/></svg>
+          </div>
+          <div class="an-tit"><h2 id="tAnRent">El analista</h2><p class="nota" id="anRentEstado">Esperando los datos…</p></div>
+          <div class="an-btns"><button type="button" class="btn chico" id="btnCopiarRent">Copiar</button></div>
+        </div>
+        <div class="an-texto" id="anRentTexto"></div>
+      </aside>
+    </div>
+  </div>
   </main>
 
   <footer class="pie">
@@ -153,11 +209,12 @@
   </footer>
 </div>
 
-<script src="js/formato.js?v=1"></script>
-<script src="js/eventos.js?v=1"></script>
-<script src="js/analisis.js?v=1"></script>
-<script src="js/analista.js?v=1"></script>
-<script src="js/grafico.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/formato.js?v=2"></script>
+<script src="js/eventos.js?v=2"></script>
+<script src="js/analisis.js?v=2"></script>
+<script src="js/analista.js?v=2"></script>
+<script src="js/rentabilidad.js?v=2"></script>
+<script src="js/grafico.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

@@ -13,6 +13,11 @@ Es una app aparte: no depende de Control Cripto ni la modifica.
 - **Inversionistas (hasta 5):** para cada uno, fecha de entrada, monto en dólares y, si quieres, una fecha de revisión (vacía = hoy). Muestra cuánto BTC compró, su mejor y peor momento, los días en pérdida, el resultado y su estado (siempre en ganancia, se recuperó, devolvió la ganancia, en pérdida, nunca estuvo en ganancia). Un gráfico compara cómo se movió la inversión de cada uno.
 - **El analista:** escribe un informe por reglas, a partir de los datos (no usa inteligencia artificial ni inventa causas). Cuenta la historia de cada inversionista, qué habría pasado si vendía por miedo al perder 30% o si vendía al duplicar, los compara entre sí y con los que les vendieron. Además: subidas y caídas más fuertes, compradores agrupados por semana, mes, trimestre o año, días de pánico y de euforia, probabilidad histórica de ganar según el tiempo que se mantiene, caídas de más de 50% y ciclos de halving.
 - **Tablas:** cada gráfico tiene su tabla equivalente.
+- **Pestaña «Rentabilidad anual»** (dirección con `#rentabilidad`): toma los mismos inversionistas de la primera pestaña y, para cada uno, reparte su ganancia entre el tiempo que la mantuvo y la compara con un depósito a interés compuesto (4% anual por defecto; la tasa se puede cambiar y se recuerda):
+  - tiempo mantenido, ganancia total, **por año simple** (total ÷ años) y por mes, y **anual compuesta** (TCAC o CAGR = (vale ÷ puso)^(1 ÷ años) − 1);
+  - lo que tendría en el depósito (puso × (1 + tasa)^años), los intereses, la diferencia en dólares y en puntos por año, y el **precio de empate** (precio de compra × (1 + tasa)^años);
+  - con menos de un mes no se anualiza; con menos de un año la tasa anual lleva * porque es una proyección (como piden las normas GIPS) y no se restan puntos por año;
+  - un cuadro comparativo (conceptos en filas, inversionistas en columnas), barras de la anual compuesta frente a la línea del depósito, un gráfico día a día por inversionista (BTC frente al depósito) y el texto del analista, que se puede copiar.
 - Tema claro y oscuro, estilo de números 1,234.56 o 1.234,56, funciona en celular y se puede instalar como app.
 
 Todo es educativo: no es asesoría financiera.
@@ -44,8 +49,9 @@ python -I -X utf8 tools\datos.py
 | `js/eventos.js` | Halvings y hechos históricos |
 | `js/analisis.js` | Cálculos: velas, tramos, inversionistas, compradores, probabilidades, historia |
 | `js/analista.js` | El texto del analista |
+| `js/rentabilidad.js` | Pestaña «Rentabilidad anual»: ganancia por año simple y compuesta, depósito, precio de empate y su texto |
 | `js/grafico.js` | Los gráficos (dibujados a mano, sin librerías) |
-| `js/app.js` | Une todo: controles, datos en vivo, tablas |
+| `js/app.js` | Une todo: pestañas, controles, datos en vivo, tablas |
 | `sw.js`, `manifest.webmanifest`, íconos | Instalación como app y uso sin conexión |
 | `tools/datos.py` | Arma `data/btc-diario.json` |
 | `tests/` | Pruebas de los cálculos |
@@ -56,4 +62,4 @@ Abrir `tests/correr.html` en el navegador (con un servidor local, por ejemplo `p
 
 ## Al cambiar archivos
 
-Los archivos se cargan con `?v=1`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v1`), para que los navegadores tomen la versión nueva.
+Los archivos se cargan con `?v=2`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v2`), para que los navegadores tomen la versión nueva.

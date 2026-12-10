@@ -16,7 +16,7 @@
     const cs = getComputedStyle(el);
     const v = (n, fb) => (cs.getPropertyValue(n) || '').trim() || fb;
     return {
-      sup: v('--panel', '#ffffff'), tinta: v('--ink', '#0b1424'), tinta2: v('--ink-2', '#4f5d76'), tinta3: v('--ink-3', '#5d6983'),
+      sup: v('--panel', '#ffffff'), sup2: v('--panel-2', '#f3f6fb'), tinta: v('--ink', '#0b1424'), tinta2: v('--ink-2', '#4f5d76'), tinta3: v('--ink-3', '#5d6983'),
       linea: v('--line', '#e2e8f2'), linea2: v('--line-2', '#c3cede'), acento: v('--accent', '#0a66c8'),
       sube: v('--up', '#046c32'), baja: v('--down', '#eb626c'), aviso: v('--warn', '#b26a00'),
       m200s: v('--media-200s', '#6a4ce2'), m200d: v('--ink-3', '#5d6983'), fuente: v('--font', 'system-ui, sans-serif'),
@@ -577,9 +577,12 @@
   }
 
   /* ================== Cómo se movió la inversión de cada inversionista ================== */
-  /* D: { series: [{ n, nombre, puntos: [{ t, m (valor ÷ invertido), valor, pct, tras }] }] }
+  /* D: { series: [{ n, nombre, puntos: [{ t, m (valor ÷ invertido), valor, pct, tras }], gris, punteada, rotulo }] }
      Un solo eje: ganancia o pérdida desde la entrada, en escala logarítmica del múltiplo, para que +100 % y −50 %
-     queden a la misma distancia del 0 %. Línea sólida hasta la fecha de revisión; punteada después («si mantenía»). */
+     queden a la misma distancia del 0 %. Línea sólida hasta la fecha de revisión; punteada después («si mantenía»).
+     Una serie con gris: true va en gris (una referencia, como el depósito), sin punto de entrada; punteada: true la
+     dibuja punteada entera; rotulo reemplaza al número en el rótulo del final de la línea. */
+  const colorSerie = (s, C) => (s.gris ? C.tinta2 : C.inv[(s.n - 1) % C.inv.length]);
   function ticksMult(min, max) {
     const dec = Math.log10(max / min);
     let c;
@@ -664,16 +667,18 @@
       // Líneas
       const fines = [];
       for (const s of ss) {
-        const col = C.inv[(s.n - 1) % C.inv.length];
+        const col = colorSerie(s, C);
         const p = s.puntos;
         let k = p.findIndex((q) => q.tras);
         if (k < 0) k = p.length;
         ctx.strokeStyle = col;
         ctx.lineWidth = 2;
         ctx.lineJoin = 'round';
+        if (s.punteada) ctx.setLineDash([6, 4]);
         ctx.beginPath();
         for (let i = 0; i < k; i++) { const x = X(p[i].t); const y = Y(p[i].m); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
         ctx.stroke();
+        ctx.setLineDash([]);
         if (k < p.length) {
           ctx.setLineDash([4, 4]);
           ctx.strokeStyle = rgba(col, 0.75);
@@ -688,12 +693,14 @@
           ctx.fillStyle = col;
           ctx.fillRect(fx - 4, fy - 4, 8, 8);
         }
-        const e = p[0];
-        ctx.beginPath(); ctx.arc(X(e.t), Y(e.m), 5, 0, Math.PI * 2);
-        ctx.lineWidth = 2; ctx.strokeStyle = C.sup; ctx.stroke();
-        ctx.fillStyle = col; ctx.fill();
+        if (!s.gris) {
+          const e = p[0];
+          ctx.beginPath(); ctx.arc(X(e.t), Y(e.m), 5, 0, Math.PI * 2);
+          ctx.lineWidth = 2; ctx.strokeStyle = C.sup; ctx.stroke();
+          ctx.fillStyle = col; ctx.fill();
+        }
         const u = p[p.length - 1];
-        fines.push({ n: s.n, col, y: Y(u.m), txt: s.n + ' · ' + (o.fmtPct ? o.fmtPct(u.pct) : Math.round(u.pct * 100) + '%') });
+        fines.push({ n: s.n, col, y: Y(u.m), txt: (s.rotulo != null ? s.rotulo : s.n) + ' · ' + (o.fmtPct ? o.fmtPct(u.pct) : Math.round(u.pct * 100) + '%') });
       }
       // Rótulos al final de cada línea (hasta 4 inversionistas): número y resultado, en tinta de texto
       if (etiq) {
@@ -723,7 +730,7 @@
           if (!p) continue;
           ctx.beginPath(); ctx.arc(X(p.t), Y(p.m), 4.5, 0, Math.PI * 2);
           ctx.lineWidth = 2; ctx.strokeStyle = C.sup; ctx.stroke();
-          ctx.fillStyle = C.inv[(s.n - 1) % C.inv.length]; ctx.fill();
+          ctx.fillStyle = colorSerie(s, C); ctx.fill();
         }
       }
     }
@@ -736,7 +743,7 @@
       dibujar();
       if (o.onPunto) {
         const valores = [];
-        for (const s of G.ss) { const p = puntoEn(s, hoverT); if (p) valores.push({ n: s.n, nombre: s.nombre, p }); }
+        for (const s of G.ss) { const p = puntoEn(s, hoverT); if (p) valores.push({ n: s.n, nombre: s.nombre, gris: !!s.gris, p }); }
         o.onPunto({ t: hoverT, x: G.X(hoverT), valores, W: G.W, H: G.H });
       }
     }
@@ -746,5 +753,147 @@
     return { dibujar };
   }
 
-  return { velas, inversionistas, ticksLog, ticksLin, ticksTiempo, ticksMult, rgba };
+  /* Barras horizontales: la rentabilidad anual compuesta de cada inversionista frente a una tasa de referencia (el
+     depósito). D: { filas: [{ n, r (fracción; null = no se anualiza), aviso (true = menos de un año), nota }], ref
+     (fracción), refTxt }. Escala normal: el largo de cada barra es proporcional a su porcentaje. La escala la fijan los
+     que llevan más de un año; una tasa de menos de un año (una proyección) puede estirarla como mucho al doble y, si
+     se pasa, su barra se corta con una marca. Al pasar el mouse o tocar una fila: onPunto({ i, fila, x, y, W, H }). */
+  function barraRedonda(ctx, x, y, w, h, derecha) {
+    const r = Math.min(4, w / 2, h / 2);
+    ctx.beginPath();
+    if (derecha) {
+      ctx.moveTo(x, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r); ctx.lineTo(x, y + h);
+    } else {
+      ctx.moveTo(x + w, y); ctx.lineTo(x + r, y); ctx.arcTo(x, y, x, y + r, r);
+      ctx.lineTo(x, y + h - r); ctx.arcTo(x, y + h, x + r, y + h, r); ctx.lineTo(x + w, y + h);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  function barras(canvas, opts) {
+    const o = opts || {};
+    let D = null;
+    let G = null;
+    let hover = -1;
+    const fmt = o.fmtPct || ((x) => (x >= 0 ? '+' : '') + Math.round(x * 100) + '%');
+    const fmtEje = o.fmtEje || fmt;
+    const FILA = 38;
+    const ARRIBA = 26;
+    const ABAJO = 26;
+
+    function dibujar(d) {
+      if (d) D = d;
+      const C = leerColores(canvas);
+      const { ctx, W, H } = preparar(canvas);
+      const fs = D && D.filas ? D.filas : [];
+      ctx.textBaseline = 'middle';
+      if (!fs.length) { ctx.fillStyle = C.tinta3; ctx.font = '13px ' + C.fuente; ctx.fillText(o.vacio || 'Sin inversionistas', 16, H / 2); G = null; return; }
+      const corto = W < 460;
+      const x0 = corto ? 60 : 122;
+      const plotW = Math.max(80, W - x0 - 8);
+      const ref = isNum(D.ref) ? D.ref : 0;
+      const valida = (f) => isNum(f.r) && f.r > -1;
+      const todos = fs.filter(valida).map((f) => f.r);
+      const firmes = fs.filter((f) => valida(f) && !f.aviso).map((f) => f.r);
+      let lo = Math.min(0, ref, ...todos);
+      let hi = Math.max(0, ref, ...(firmes.length ? firmes : todos));
+      const tope = Math.max(0, ref, ...todos);
+      if (tope > hi) hi = Math.min(tope, hi + Math.max(hi - lo, 0.1));
+      if (hi - lo < 0.06) { hi += 0.03; lo = Math.max(-1, lo - 0.03); }
+      // Lugar para escribir el valor afuera de cada barra
+      const padIzq = todos.some((v) => v < 0) ? 66 : 10;
+      const padDer = 66;
+      const k = (plotW - padIzq - padDer) / (hi - lo);
+      const X = (v) => x0 + padIzq + (v - lo) * k;
+      const yFila = (i) => ARRIBA + i * FILA + FILA / 2;
+      const yFin = ARRIBA + fs.length * FILA;
+      G = { W, H, yFila, n: fs.length };
+      // Fila bajo el mouse
+      if (hover >= 0 && hover < fs.length) { ctx.fillStyle = C.sup2; ctx.fillRect(0, ARRIBA + hover * FILA, W, FILA); }
+      // Cuadrícula y eje de abajo (en %)
+      ctx.font = '11px ' + C.fuente;
+      ctx.textAlign = 'center';
+      let ux = -99;
+      for (const v of ticksLin(lo, hi, Math.max(2, Math.round((plotW - padIzq - padDer) / 70)))) {
+        const x = Math.round(X(v)) + 0.5;
+        if (x < x0 || x > x0 + plotW) continue;
+        const cero = Math.abs(v) < 1e-9;
+        if (!cero) { ctx.strokeStyle = C.linea; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, ARRIBA - 4); ctx.lineTo(x, yFin); ctx.stroke(); }
+        if (x - ux >= 46) { ctx.fillStyle = cero ? C.tinta : C.tinta2; ctx.fillText(fmtEje(v), x, yFin + 13); ux = x; }
+      }
+      // Línea del 0 %
+      const xz = Math.round(X(0)) + 0.5;
+      ctx.strokeStyle = C.tinta3;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(xz, ARRIBA - 4); ctx.lineTo(xz, yFin); ctx.stroke();
+      // Barras (anchas 16 px, con el extremo redondeado) y su valor afuera, en tinta de texto
+      const alto = 16;
+      for (let i = 0; i < fs.length; i++) {
+        const f = fs[i];
+        const y = yFila(i);
+        const col = C.inv[(f.n - 1) % C.inv.length];
+        ctx.textAlign = 'left';
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(9, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '600 12px ' + C.fuente;
+        ctx.fillStyle = C.tinta;
+        ctx.fillText(corto ? 'Inv. ' + f.n : 'Inversionista ' + f.n, 19, y);
+        if (!isNum(f.r) || !(f.r > -1)) {
+          ctx.font = '12px ' + C.fuente;
+          ctx.fillStyle = C.tinta3;
+          ctx.fillText(f.nota || 'no se anualiza', Math.max(xz, X(ref)) + 8, y);
+          continue;
+        }
+        const corta = f.r > hi;
+        const xb = X(Math.min(f.r, hi));
+        const der = xb >= xz;
+        ctx.globalAlpha = f.aviso ? 0.45 : 1;
+        ctx.fillStyle = col;
+        barraRedonda(ctx, Math.min(xz, xb), y - alto / 2, Math.max(2, Math.abs(xb - xz)), alto, der);
+        ctx.globalAlpha = 1;
+        if (corta) {
+          // Marca de corte: la barra sigue más allá del borde
+          ctx.strokeStyle = C.sup;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (const dx of [-18, -11]) { ctx.moveTo(xb + dx - 3, y + alto / 2 + 1); ctx.lineTo(xb + dx + 3, y - alto / 2 - 1); }
+          ctx.stroke();
+        }
+        ctx.font = '600 12px ' + C.fuente;
+        ctx.fillStyle = C.tinta;
+        ctx.textAlign = der ? 'left' : 'right';
+        ctx.fillText(fmt(f.r) + (f.aviso ? '*' : ''), xb + (der ? 6 : -6), y);
+      }
+      // Referencia (el depósito): línea punteada con su nombre arriba
+      const xr = Math.round(X(ref)) + 0.5;
+      ctx.strokeStyle = C.tinta2;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(xr, ARRIBA - 8); ctx.lineTo(xr, yFin); ctx.stroke();
+      ctx.setLineDash([]);
+      if (D.refTxt) {
+        ctx.font = '600 11px ' + C.fuente;
+        ctx.fillStyle = C.tinta2;
+        const tw = ctx.measureText(D.refTxt).width;
+        ctx.textAlign = 'left';
+        ctx.fillText(D.refTxt, Math.max(x0, Math.min(xr - tw / 2, x0 + plotW - tw)), 9);
+      }
+    }
+    function mover(ev) {
+      if (!D || !G) return;
+      const r = canvas.getBoundingClientRect();
+      const y = ev.clientY - r.top;
+      const i = Math.floor((y - ARRIBA) / FILA);
+      const nuevo = i >= 0 && i < G.n ? i : -1;
+      if (nuevo !== hover) { hover = nuevo; dibujar(); }
+      if (o.onPunto) o.onPunto(hover >= 0 ? { i: hover, fila: D.filas[hover], x: ev.clientX - r.left, y: G.yFila(hover), W: G.W, H: G.H } : null);
+    }
+    canvas.addEventListener('pointermove', mover);
+    canvas.addEventListener('pointerdown', mover);
+    canvas.addEventListener('pointerleave', () => { if (hover >= 0) { hover = -1; dibujar(); } if (o.onPunto) o.onPunto(null); });
+    return { dibujar, alto: (n) => ARRIBA + Math.max(1, n) * FILA + ABAJO };
+  }
+
+  return { velas, inversionistas, barras, ticksLog, ticksLin, ticksTiempo, ticksMult, rgba };
 });

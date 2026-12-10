@@ -1,10 +1,10 @@
 /* Estudio BTC · trabajo sin conexión: siempre intenta la red primero; si no hay red, usa la última copia guardada.
    Solo guarda archivos de esta app (Binance y Bitstamp van directo a la red). */
-const CACHE = 'eb-app-v1';
+const CACHE = 'eb-app-v2';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'css/estudio.css?v=1', 'js/formato.js?v=1', 'js/eventos.js?v=1', 'js/analisis.js?v=1', 'js/analista.js?v=1',
-  'js/grafico.js?v=1', 'js/app.js?v=1', 'data/btc-diario.json',
+  'css/estudio.css?v=2', 'js/formato.js?v=2', 'js/eventos.js?v=2', 'js/analisis.js?v=2', 'js/analista.js?v=2',
+  'js/rentabilidad.js?v=2', 'js/grafico.js?v=2', 'js/app.js?v=2', 'data/btc-diario.json',
 ];
 
 self.addEventListener('install', (e) => {

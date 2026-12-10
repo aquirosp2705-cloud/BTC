@@ -6,6 +6,7 @@
   const A = enNode ? require('../js/analisis.js') : root.EB.analisis;
   const AN = enNode ? require('../js/analista.js') : root.EB.analista;
   const F = enNode ? require('../js/formato.js') : root.EB.fmt;
+  const R = enNode ? require('../js/rentabilidad.js') : root.EB.rentabilidad;
   const DIA = A.DIA;
 
   const pruebas = [];
@@ -155,6 +156,57 @@
     cerca(tom.vsMantener, 0, 1e-9);
   });
 
+  /* ---------- Rentabilidad anual frente a un depósito ---------- */
+  const conN = (x, n) => Object.assign(x, { n });
+  prueba('Rentabilidad: de 100 a 200 en dos años → +50% por año simple, +41.4% compuesta; depósito al 4%', () => {
+    const v = serie(Array.from({ length: 731 }, (_, i) => 100 + (100 * i) / 730));
+    const x = conN(A.inversionista(v, { entrada: v[0].t, monto: 1000, hasta: null }, [], {}), 1);
+    const r = R.calcular(x, 0.04);
+    igual(r.dias, 730);
+    cerca(r.anios, 2, 1e-12);
+    cerca(r.total, 1, 1e-9);
+    cerca(r.simple, 0.5, 1e-9);
+    cerca(r.mensual, 0.5 / 12, 1e-9);
+    cerca(r.compuesta, Math.SQRT2 - 1, 1e-9);
+    cerca(r.valorDep, 1081.6, 1e-6);
+    cerca(r.dif, 2000 - 1081.6, 1e-6);
+    cerca(r.difPuntos, Math.SQRT2 - 1 - 0.04, 1e-9);
+    cerca(r.empate, 108.16, 1e-9);
+    cerca(r.aniosIgualar, Math.log(2) / Math.log(1.04), 1e-9);
+    ok(r.gana && !r.pierde, 'le gana al depósito');
+    igual(r.menosDeUnAnio, false);
+    igual(r.racha.lado, 1);
+    igual(r.racha.siempre, true, 'una línea que sube más rápido que el 4% va por delante todos los días');
+    cerca(r.adelante, 1, 1e-12);
+    igual(R.tasaTxt(0.04), '4%');
+    igual(R.tasaTxt(0.045), '4.5%');
+    cerca(R.deposito(1000, 0.04, 365), 1040, 1e-9);
+  });
+  prueba('Rentabilidad: menos de un mes no se anualiza, menos de un año se marca y el que pierde necesita subir para empatar', () => {
+    const v = serie([100, 90, 95, 80]);
+    const x = conN(A.inversionista(v, { entrada: v[0].t, monto: 500, hasta: null }, [], {}), 2);
+    const r = R.calcular(x, 0.04);
+    igual(r.dias, 3);
+    igual(r.compuesta, null);
+    igual(r.simple, null);
+    ok(r.pierde && !r.gana, 'queda por debajo del depósito');
+    cerca(r.empate, 100 * Math.pow(1.04, 3 / 365), 1e-9);
+    ok(r.distEmpate < 0, 'el precio está por debajo del de empate');
+    igual(r.racha.lado, -1);
+    igual(r.racha.siempre, true);
+    const v2 = serie(Array.from({ length: 201 }, (_, i) => 100 + i * 0.1));
+    const r2 = R.calcular(conN(A.inversionista(v2, { entrada: v2[0].t, monto: 1000, hasta: null }, [], {}), 3), 0.04);
+    ok(r2.compuesta != null && r2.menosDeUnAnio, 'con 200 días se anualiza, pero queda marcado');
+    igual(r2.difPuntos, null, 'con menos de un año no se restan puntos por año');
+    // Con fecha de revisión: se mide hasta esa fecha
+    const v3 = serie([100, 120, 150, 60]);
+    const r3 = R.calcular(conN(A.inversionista(v3, { entrada: v3[0].t, monto: 1000, hasta: v3[2].t }, [], {}), 4), 0.04);
+    igual(r3.dias, 2);
+    cerca(r3.total, 0.5, 1e-12);
+    igual(r3.alDia, false);
+    igual(r3.serie.length, 3, 'la serie termina en la fecha de revisión');
+  });
+
   /* ---------- Compradores, probabilidades e historia ---------- */
   prueba('Precio promedio de los compradores de un mes (ponderado por volumen)', () => {
     const t0 = A.dia('2022-03-01');
@@ -246,6 +298,39 @@
     const txt = AN.texto(AN.informe(est));
     ok(/Mt\. Gox/.test(txt), 'debe avisar que los precios son aproximados');
     ok(!/NaN|undefined|Infinity/.test(txt), 'hay un valor roto en el texto');
+  });
+
+  prueba('El analista de la rentabilidad escribe sin números rotos (historia real)', async () => {
+    if (!real) real = await historiaReal();
+    const v = real.velas;
+    const ult = v[v.length - 1].t;
+    const est = AN.estudiar(v, {
+      a: v[0].t, b: ult, tf: '1M', umbral: 'auto',
+      inversionistas: [
+        { n: 1, entrada: A.dia('2017-12-17'), monto: 1000, hasta: null },
+        { n: 2, entrada: A.dia('2020-03-12'), monto: 1000, hasta: null },
+        { n: 3, entrada: A.dia('2013-12-04'), monto: 500, hasta: A.dia('2016-01-01') },
+        { n: 4, entrada: ult - 200 * DIA, monto: 300, hasta: null },
+        { n: 5, entrada: ult - 10 * DIA, monto: 300, hasta: null },
+      ],
+    });
+    const filas = est.inversionistas.filter((x) => x.sim).map((x) => R.calcular(x, 0.04));
+    igual(filas.length, 5);
+    for (const f of filas) {
+      cerca(f.valor, f.monto * (1 + f.total), 1e-6, 'valor del inversionista ' + f.n);
+      if (f.compuesta != null) cerca(Math.pow(1 + f.compuesta, f.anios), 1 + f.total, 1e-9, 'la compuesta reconstruye el total');
+    }
+    const secs = R.informe(filas, 0.04);
+    const ids = secs.map((s) => s.id);
+    for (const id of ['resumen', 'r-1', 'r-2', 'r-3', 'r-4', 'r-5', 'lectura']) ok(ids.includes(id), 'falta la sección ' + id);
+    const txt = AN.texto(secs);
+    ok(!/NaN|undefined|Infinity|null|\[object/.test(txt), 'hay un valor roto en el texto');
+    ok(!/ de el | a el /.test(txt), 'falta una contracción (del / al)');
+    ok(!/Perdió −|llegó a estar −|caída de hasta −/.test(txt), 'doble negativo («perdió −20%»)');
+    ok(/GIPS/.test(txt), 'debe avisar que con menos de un año anualizar es proyectar');
+    ok(/no tiene sentido anualizar/.test(secs.find((s) => s.id === 'r-5').parrafos.join(' ')), 'con 10 días no se anualiza');
+    ok(/al 1 ene 2016/.test(secs.find((s) => s.id === 'r-3').parrafos.join(' ')), 'el inversionista 3 se mide hasta su fecha de revisión');
+    for (const s of secs) for (const p of s.parrafos) ok(p.length > 20, 'párrafo vacío en ' + s.id);
   });
 
   /* ---------- Ejecutar ---------- */

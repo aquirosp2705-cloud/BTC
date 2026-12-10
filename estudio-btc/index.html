@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="css/estudio.css?v=2">
+  <link rel="stylesheet" href="css/estudio.css?v=3">
   <script>
     try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
   </script>
@@ -86,7 +86,7 @@
       <div class="lienzo alto-m"><canvas id="cvInv" role="img" aria-label="Ganancia o pérdida de cada inversionista desde el día en que entró"></canvas><div class="tip" id="tipInv" hidden></div></div>
       <p class="nota">Cada línea arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
       <div class="tabla-scroll" id="tablaInv"></div>
-      <p class="nota"><button type="button" class="enlace" data-ir="rent">Ver la ganancia por año de cada uno y compararla con un depósito →</button></p>
+      <p class="nota"><button type="button" class="enlace" data-ir="rent">Ver la ganancia por año de cada uno y compararla con el banco →</button></p>
     </section>
 
     <aside class="panel analista" id="analista" aria-labelledby="tAn">
@@ -156,9 +156,10 @@
   <div id="vistaRent" role="tabpanel" aria-labelledby="tabRent" hidden>
     <section class="panel filtros" aria-label="Con qué se compara">
       <div class="filtros-fila">
-        <label class="campo en-linea tasa"><span>Comparar con un depósito al</span><input type="text" id="tasaDep" inputmode="decimal" autocomplete="off" aria-describedby="tasaAyuda"><span>% anual compuesto</span></label>
+        <label class="campo en-linea tasa"><span>Comparar con el banco al</span><input type="text" id="tasaDep" inputmode="decimal" autocomplete="off" aria-describedby="tasaEq tasaAyuda"><span>% anual, con interés compuesto mensual</span></label>
+        <span class="tasa-eq" id="tasaEq"></span>
       </div>
-      <p class="filtros-desc" id="tasaAyuda">Uso los inversionistas de la pestaña «Estudio del precio» (ahí se agregan, se quitan o se cambian). Para cada uno: su ganancia repartida entre los años que la mantuvo, y lo que tendría si ese mismo dinero hubiera estado en un depósito a interés compuesto.</p>
+      <p class="filtros-desc" id="tasaAyuda">Uso los inversionistas de la pestaña «Estudio del precio» (ahí se agregan, se quitan o se cambian). Para cada uno: su ganancia repartida entre el tiempo que la mantuvo, y lo que tendría si ese mismo dinero hubiera estado en el banco, que cada mes suma al saldo la tasa anual ÷ 12 (interés compuesto mensual).</p>
       <p class="error-campo" id="tasaError" hidden>Escribe una tasa entre 0 y 100, por ejemplo 4 o 4.5.</p>
     </section>
 
@@ -174,13 +175,13 @@
       </section>
 
       <section class="panel tarjeta" id="secRentBarras" aria-labelledby="tRentBarras">
-        <div class="cab"><h2 id="tRentBarras">Rentabilidad anual compuesta frente al depósito</h2></div>
-        <div class="lienzo" id="lienzoBarras"><canvas id="cvBarras" role="img" aria-label="Rentabilidad anual compuesta de cada inversionista frente a la tasa del depósito"></canvas><div class="tip" id="tipBarras" hidden></div></div>
+        <div class="cab"><h2 id="tRentBarras">Rentabilidad anual compuesta frente al banco</h2></div>
+        <div class="lienzo" id="lienzoBarras"><canvas id="cvBarras" role="img" aria-label="Rentabilidad anual compuesta de cada inversionista frente a la tasa efectiva del banco"></canvas><div class="tip" id="tipBarras" hidden></div></div>
         <p class="nota" id="notaBarras"></p>
       </section>
 
       <section class="panel tarjeta" id="secRentDia" aria-labelledby="tRentDia">
-        <div class="cab"><h2 id="tRentDia">Día a día: su inversión en BTC frente al mismo dinero en el depósito</h2></div>
+        <div class="cab"><h2 id="tRentDia">Día a día: su inversión en BTC frente al mismo dinero en el banco</h2></div>
         <div class="leyenda" id="leyendaRent"></div>
         <div class="minis" id="minis"></div>
         <p class="nota">Cada gráfico arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
@@ -209,12 +210,12 @@
   </footer>
 </div>
 
-<script src="js/formato.js?v=2"></script>
-<script src="js/eventos.js?v=2"></script>
-<script src="js/analisis.js?v=2"></script>
-<script src="js/analista.js?v=2"></script>
-<script src="js/rentabilidad.js?v=2"></script>
-<script src="js/grafico.js?v=2"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/formato.js?v=3"></script>
+<script src="js/eventos.js?v=3"></script>
+<script src="js/analisis.js?v=3"></script>
+<script src="js/analista.js?v=3"></script>
+<script src="js/rentabilidad.js?v=3"></script>
+<script src="js/grafico.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

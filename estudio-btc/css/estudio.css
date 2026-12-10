@@ -261,6 +261,11 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .tabla tr.activa td { background: var(--accent-soft); }
 .tabla .chico { display: block; font-size: 12px; color: var(--ink-3); }
 .tabla .nw { white-space: nowrap; }
+.tabla .chico b.tinta { color: var(--ink); font-weight: 650; }
+/* Tabla de inversionistas (pestaña 1): títulos y estado en dos líneas si hace falta, para que quepa sin desplazarse */
+.tabla.t-inversores th, .tabla.t-inversores td { padding-left: 6px; padding-right: 6px; }
+.tabla.t-inversores th { white-space: normal; vertical-align: bottom; }
+.tabla.t-inversores td.estado { min-width: 92px; }
 .tabla td.calor { color: var(--ink); }
 .dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 22px; }
 .desplegable { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -341,6 +346,8 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 
 /* ---------- Rentabilidad anual ---------- */
 .tasa input { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
+.tasa-eq { align-self: center; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tabla.rent tr.sec .sec-nota { font-weight: 400; color: var(--ink-3); }
 .error-campo { color: var(--down-t); font-size: 13px; margin: 6px 0 0; }
 .notas-pie { display: grid; gap: 3px; font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

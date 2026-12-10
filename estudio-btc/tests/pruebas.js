@@ -156,31 +156,55 @@
     cerca(tom.vsMantener, 0, 1e-9);
   });
 
-  /* ---------- Rentabilidad anual frente a un depósito ---------- */
+  /* ---------- Rentabilidad anual frente al banco (interés compuesto mensual) ---------- */
   const conN = (x, n) => Object.assign(x, { n });
-  prueba('Rentabilidad: de 100 a 200 en dos años → +50% por año simple, +41.4% compuesta; depósito al 4%', () => {
-    const v = serie(Array.from({ length: 731 }, (_, i) => 100 + (100 * i) / 730));
+  const i4 = 0.04 / 12; // lo que el banco suma cada mes al 4% anual
+  prueba('Banco al 4% anual con interés compuesto mensual: suma 0.333% al saldo cada mes, el mismo día en que entró', () => {
+    const d = A.dia;
+    cerca(R.deposito(1000, 0.04, d('2021-01-01'), d('2022-01-01')), 1000 * Math.pow(1 + i4, 12), 1e-9);
+    cerca(R.deposito(1000, 0.04, d('2021-01-01'), d('2022-01-01')), 1040.7415, 1e-4);
+    // Días del mes en curso: su parte proporcional (15 de los 31 días de enero)
+    cerca(R.deposito(1000, 0.04, d('2021-01-01'), d('2021-01-16')), 1000 * (1 + (i4 * 15) / 31), 1e-9);
+    // Entró un 31: el mes cierra el último día de los meses más cortos (28 feb) y vuelve al 31 en marzo
+    cerca(R.deposito(1000, 0.12, d('2021-01-31'), d('2021-02-28')), 1010, 1e-9);
+    cerca(R.deposito(1000, 0.12, d('2021-01-31'), d('2021-03-01')), 1010 * (1 + 0.01 / 31), 1e-9);
+    cerca(R.deposito(1000, 0.12, d('2021-01-31'), d('2021-03-31')), 1020.1, 1e-9);
+    const m = R.meses(d('2020-01-15'), d('2020-03-30'));
+    igual(m.n, 2);
+    cerca(m.frac, 15 / 31, 1e-12);
+    cerca(R.deposito(1000, 0.04, d('2021-01-01'), d('2021-01-01')), 1000, 1e-12);
+    cerca(R.efectiva(0.04), Math.pow(1 + i4, 12) - 1, 1e-12);
+    igual(R.tasaTxt(0.04), '4%');
+    igual(R.tasaTxt(0.045), '4.5%');
+    igual(R.mesTxt(0.04), '0.333%');
+    igual(R.mesTxt(0.06), '0.5%');
+    igual(R.efTxt(0.04), '4.07%');
+  });
+  prueba('Rentabilidad: de 100 a 200 en dos años → +50% por año simple, +41.4% compuesta; banco al 4% mensual', () => {
+    // 1 ene 2021 → 1 ene 2023: 730 días, exactamente 24 meses
+    const v = serie(Array.from({ length: 731 }, (_, i) => 100 + (100 * i) / 730), '2021-01-01');
     const x = conN(A.inversionista(v, { entrada: v[0].t, monto: 1000, hasta: null }, [], {}), 1);
     const r = R.calcular(x, 0.04);
+    const banco = Math.pow(1 + i4, 24);
     igual(r.dias, 730);
     cerca(r.anios, 2, 1e-12);
+    cerca(r.meses, 24, 1e-12);
     cerca(r.total, 1, 1e-9);
     cerca(r.simple, 0.5, 1e-9);
     cerca(r.mensual, 0.5 / 12, 1e-9);
     cerca(r.compuesta, Math.SQRT2 - 1, 1e-9);
-    cerca(r.valorDep, 1081.6, 1e-6);
-    cerca(r.dif, 2000 - 1081.6, 1e-6);
-    cerca(r.difPuntos, Math.SQRT2 - 1 - 0.04, 1e-9);
-    cerca(r.empate, 108.16, 1e-9);
-    cerca(r.aniosIgualar, Math.log(2) / Math.log(1.04), 1e-9);
-    ok(r.gana && !r.pierde, 'le gana al depósito');
+    cerca(r.mensualComp, Math.pow(2, 1 / 24) - 1, 1e-9);
+    cerca(r.valorDep, 1000 * banco, 1e-9);
+    cerca(r.valorDep, 1083.14, 0.01);
+    cerca(r.dif, 2000 - 1000 * banco, 1e-9);
+    cerca(r.difPuntos, Math.SQRT2 - 1 - (Math.pow(1 + i4, 12) - 1), 1e-9);
+    cerca(r.empate, 100 * banco, 1e-9);
+    cerca(r.aniosIgualar, Math.log(2) / Math.log(1 + i4) / 12, 1e-9);
+    ok(r.gana && !r.pierde, 'le gana al banco');
     igual(r.menosDeUnAnio, false);
     igual(r.racha.lado, 1);
-    igual(r.racha.siempre, true, 'una línea que sube más rápido que el 4% va por delante todos los días');
+    igual(r.racha.siempre, true, 'una línea que sube más rápido que el banco va por delante todos los días');
     cerca(r.adelante, 1, 1e-12);
-    igual(R.tasaTxt(0.04), '4%');
-    igual(R.tasaTxt(0.045), '4.5%');
-    cerca(R.deposito(1000, 0.04, 365), 1040, 1e-9);
   });
   prueba('Rentabilidad: menos de un mes no se anualiza, menos de un año se marca y el que pierde necesita subir para empatar', () => {
     const v = serie([100, 90, 95, 80]);
@@ -189,8 +213,9 @@
     igual(r.dias, 3);
     igual(r.compuesta, null);
     igual(r.simple, null);
-    ok(r.pierde && !r.gana, 'queda por debajo del depósito');
-    cerca(r.empate, 100 * Math.pow(1.04, 3 / 365), 1e-9);
+    ok(r.pierde && !r.gana, 'queda por debajo del banco');
+    // Empieza el 1 ene 2020: 3 de los 31 días de enero
+    cerca(r.empate, 100 * (1 + (i4 * 3) / 31), 1e-9);
     ok(r.distEmpate < 0, 'el precio está por debajo del de empate');
     igual(r.racha.lado, -1);
     igual(r.racha.siempre, true);
@@ -328,6 +353,8 @@
     ok(!/ de el | a el /.test(txt), 'falta una contracción (del / al)');
     ok(!/Perdió −|llegó a estar −|caída de hasta −/.test(txt), 'doble negativo («perdió −20%»)');
     ok(/GIPS/.test(txt), 'debe avisar que con menos de un año anualizar es proyectar');
+    ok(/interés compuesto mensual/.test(txt) && /0\.333% al mes/.test(txt) && /4\.07%/.test(txt), 'debe explicar que el banco suma 0.333% cada mes (4.07% efectivo)');
+    ok(!/depósito al|frente al depósito/.test(txt), 'ya no se habla de un depósito anual: es el banco mensual');
     ok(/no tiene sentido anualizar/.test(secs.find((s) => s.id === 'r-5').parrafos.join(' ')), 'con 10 días no se anualiza');
     ok(/al 1 ene 2016/.test(secs.find((s) => s.id === 'r-3').parrafos.join(' ')), 'el inversionista 3 se mide hasta su fecha de revisión');
     for (const s of secs) for (const p of s.parrafos) ok(p.length > 20, 'párrafo vacío en ' + s.id);

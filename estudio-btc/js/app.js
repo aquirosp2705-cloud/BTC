@@ -272,9 +272,10 @@
     });
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-ir]'); if (b) { e.preventDefault(); ponerVista(b.dataset.ir); } });
     window.addEventListener('hashchange', () => { const v = vistaDeHash(); if (v && v !== st.vista) ponerVista(v); });
-    // Rentabilidad: la tasa del depósito
+    // Rentabilidad: la tasa anual del banco (interés compuesto mensual)
     const tasa = $('#tasaDep');
     tasa.value = R.tasaTxt(st.tasa).replace(/\s?%$/, '');
+    pintarTasaEq();
     let tTasa = 0;
     tasa.addEventListener('input', () => { clearTimeout(tTasa); tTasa = setTimeout(leerTasa, 450); });
     tasa.addEventListener('change', () => { clearTimeout(tTasa); leerTasa(); });
@@ -617,8 +618,8 @@
       if (!x || !x.sim) { res.innerHTML = '<span class="error">Revisa la fecha de entrada y el monto.</span>'; return; }
       const s = x.sim;
       let t = 'Compró ' + esc(F.btc(x.btc)) + ' a ' + esc(F.price(x.precio)) + '. ';
-      if (s.alDia) t += 'Hoy vale <b>' + esc(F.usd(s.fin.valor)) + '</b> (' + cp(s.fin.pct) + ').';
-      else t += 'Al ' + esc(F.fecha(s.b, 'corta')) + ' valía <b>' + esc(F.usd(s.fin.valor)) + '</b> (' + cp(s.fin.pct) + '); si mantenía, hoy valdría <b>' + esc(F.usd(x.hoy.valor)) + '</b> (' + cp(x.hoy.pct) + ').';
+      if (s.alDia) t += 'Resultado: <b>' + dinero(s.fin.valor - s.fin.inv) + '</b> (' + cp(s.fin.pct) + '); hoy tiene <b>' + esc(F.usd(s.fin.valor)) + '</b>.';
+      else t += 'Resultado al ' + esc(F.fecha(s.b, 'corta')) + ': <b>' + dinero(s.fin.valor - s.fin.inv) + '</b> (' + cp(s.fin.pct) + '); a esa fecha tenía <b>' + esc(F.usd(s.fin.valor)) + '</b>. Si mantenía, hoy tendría <b>' + esc(F.usd(x.hoy.valor)) + '</b> (' + cp(x.hoy.pct) + ').';
       res.innerHTML = t;
     });
     // Atajos para agregar
@@ -662,21 +663,28 @@
     tip.innerHTML = h;
     ponerTip(tip, p.x, 40, p.W, p.H);
   }
+  // Celda de resultado: la ganancia o pérdida en dólares (lo que vale a la fecha menos lo que puso); debajo, el % y
+  // cuánto tiene (o tenía) en dólares a esa fecha. «hoy» va en la misma línea; una fecha de revisión, en una línea aparte.
+  const resultadoCelda = (valor, puso, pct, verbo, cuando) =>
+    '<b>' + dinero(valor - puso) + '</b><span class="chico">' + cp(pct) + '</span>' +
+    '<span class="chico">' + verbo + ' <b class="tinta">' + esc(F.usd(valor)) + '</b>' + (cuando === 'hoy' ? ' hoy' : '') + '</span>' +
+    (cuando && cuando !== 'hoy' ? '<span class="chico">' + esc(cuando) + '</span>' : '');
   function pintarTablaInv(val) {
     if (!val.length) { $('#tablaInv').innerHTML = ''; return; }
     const conCorte = val.some((x) => !x.sim.alDia);
-    let h = '<table class="tabla"><thead><tr><th>Inversionista</th><th>Entró</th><th class="n">Precio</th><th class="n">Puso</th><th class="n">Compró</th><th class="n">Mejor momento</th><th class="n">Peor momento</th><th class="n">Días en pérdida</th><th class="n">Resultado</th>' + (conCorte ? '<th class="n">Si mantenía hasta hoy</th>' : '') + '<th>Estado</th></tr></thead><tbody>';
+    let h = '<table class="tabla t-inversores"><thead><tr><th>Inversionista</th><th>Entró</th><th class="n">Precio</th><th class="n">Puso</th><th class="n">Compró</th><th class="n">Mejor momento</th><th class="n">Peor momento</th><th class="n">Días en pérdida</th><th class="n" title="Lo que vale a la fecha de revisión (o hoy) menos lo que puso">Resultado</th>' + (conCorte ? '<th class="n" title="Lo que valdría hoy si no hubiera vendido, menos lo que puso">Si mantenía hasta hoy</th>' : '') + '<th>Estado</th></tr></thead><tbody>';
     for (const x of val) {
       const s = x.sim;
       h += '<tr><td class="nw"><span class="muestra punto" style="background: var(--inv-' + x.n + '); margin-right: 6px"></span>' + x.n + '</td>' +
-        '<td class="nw">' + esc(F.fecha(s.a, 'corta')) + (s.alDia ? '' : '<span class="chico">revisado al ' + esc(F.fecha(s.b, 'corta')) + '</span>') + '</td>' +
+        '<td class="nw">' + esc(F.fecha(s.a, 'corta')) + (s.alDia ? '' : '<span class="chico">revisado al</span><span class="chico">' + esc(F.fecha(s.b, 'corta')) + '</span>') + '</td>' +
         '<td class="n">' + esc(F.price(x.precio)) + '</td><td class="n">' + esc(F.usd(x.inv.monto)) + '</td><td class="n">' + esc(F.btc(x.btc)) + '</td>' +
         (s.mejor.pct > 0.0005 ? '<td class="n">' + cp(s.mejor.pct) + '<span class="chico">' + esc(F.fecha(s.mejor.t, 'corta')) + '</span></td>' : '<td class="n">—<span class="chico">nunca ganó</span></td>') +
         (s.peor.pct < -0.0005 ? '<td class="n">' + cp(s.peor.pct) + '<span class="chico">' + esc(F.fecha(s.peor.t, 'corta')) + '</span></td>' : '<td class="n">—<span class="chico">nunca perdió</span></td>') +
         '<td class="n">' + F.num(s.diasPerdida, 0) + '<span class="chico">de ' + F.num(s.dias, 0) + '</span></td>' +
-        '<td class="n"><b>' + esc(F.usd(s.fin.valor)) + '</b><span class="chico">' + cp(s.fin.pct) + '</span></td>' +
-        (conCorte ? '<td class="n">' + (s.alDia ? '—' : esc(F.usd(x.hoy.valor)) + '<span class="chico">' + cp(x.hoy.pct) + '</span>') + '</td>' : '') +
-        '<td class="nw">' + esc(ESTADOS[x.estado] || '') + '</td></tr>';
+        // Resultado = lo que vale a la fecha de revisión (o hoy) menos lo que puso; debajo, el % y cuánto tiene a esa fecha
+        '<td class="n">' + resultadoCelda(s.fin.valor, s.fin.inv, s.fin.pct, s.alDia ? 'tiene' : 'tenía', s.alDia ? 'hoy' : 'al ' + F.fecha(s.b, 'corta')) + '</td>' +
+        (conCorte ? '<td class="n">' + (s.alDia ? '—' : resultadoCelda(x.hoy.valor, s.fin.inv, x.hoy.pct, 'tendría', '')) + '</td>' : '') +
+        '<td class="estado">' + esc(ESTADOS[x.estado] || '') + '</td></tr>';
     }
     $('#tablaInv').innerHTML = h + '</tbody></table>';
   }
@@ -940,6 +948,10 @@
   let filasRent = [];
   let secsRent = [];
   const tasaTxt = () => R.tasaTxt(st.tasa);
+  const mesTxt = () => R.mesTxt(st.tasa);
+  const efTxt = () => R.efTxt(st.tasa);
+  // Junto al campo de la tasa: a cuánto equivale al mes y al año
+  function pintarTasaEq() { $('#tasaEq').textContent = '= ' + mesTxt() + ' cada mes, que equivale a ' + efTxt() + ' efectivo al año'; }
   const unirN = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1]);
   const dinero = (x) => '<span class="' + (x > 0.005 ? 'sube' : x < -0.005 ? 'baja' : '') + '">' + esc(F.usd(x, { sign: true })) + '</span>';
   const FMT_INV = { fmtPct: (x) => F.pctS(x, Math.abs(x) >= 10 ? 0 : undefined), fmtMult: (m) => (m >= 10 ? '×' + F.num(m, 0) : F.pctS(m - 1, 0)) };
@@ -952,6 +964,7 @@
     $('#tasaError').hidden = ok;
     if (!ok) return;
     st.tasa = Math.round(v * 100) / 10000;
+    pintarTasaEq();
     guardarEstado();
     pintarRent();
   }
@@ -992,21 +1005,23 @@
     const k = (et, v, s) => '<div class="kpi"><div class="et">' + esc(et) + '</div><div class="v' + (v.replace(/<[^>]+>/g, '').length > 10 ? ' largo' : '') + '">' + v + '</div><div class="s">' + s + '</div></div>';
     const gan = r.ganan.slice().sort((p, q) => p.n - q.n).map((f) => f.n);
     $('#rentKpis').innerHTML = [
-      k(varios ? 'Le ganaron al depósito al ' + T : 'Frente al depósito al ' + T, varios ? esc(F.num(gan.length, 0) + ' de ' + F.num(r.n, 0)) : esc(gan.length ? 'Le ganó' : r.pierden.length ? 'Quedó abajo' : 'Empató'), esc(varios ? (gan.length ? (gan.length === 1 ? 'El inversionista ' : 'Los inversionistas ') + unirN(gan) : 'Ninguno le ganó') : 'Inversionista ' + filasRent[0].n)),
-      k(varios ? 'Todos juntos, en BTC' : 'En BTC', esc(F.usd(r.vale)), 'Pusieron ' + esc(F.usd(r.puso)) + ' (' + cp(r.vale / r.puso - 1) + ')'),
-      k(varios ? 'Todos juntos, al ' + T : 'Al ' + T, esc(F.usd(r.dep)), 'BTC ' + dinero(r.dif) + ' frente al depósito'),
+      k(varios ? 'Le ganaron al banco al ' + T : 'Frente al banco al ' + T, varios ? esc(F.num(gan.length, 0) + ' de ' + F.num(r.n, 0)) : esc(gan.length ? 'Le ganó' : r.pierden.length ? 'Quedó abajo' : 'Empató'), esc(varios ? (gan.length ? (gan.length === 1 ? 'El inversionista ' : 'Los inversionistas ') + unirN(gan) : 'Ninguno le ganó') : 'Inversionista ' + filasRent[0].n)),
+      k(varios ? 'Todos juntos, en BTC' : 'En BTC', esc(F.usd(r.vale)), (varios ? 'Pusieron ' : 'Puso ') + esc(F.usd(r.puso)) + ' (' + cp(r.vale / r.puso - 1) + ')'),
+      k(varios ? 'Todos juntos, en el banco' : 'En el banco', esc(F.usd(r.dep)), 'BTC ' + dinero(r.dif) + ' frente al banco'),
     ].join('');
   }
 
-  // Cuánto puede bajar BTC (si le gana al depósito) o cuánto tiene que subir (si está abajo) para empatar
+  // Cuánto puede bajar BTC (si le gana al banco) o cuánto tiene que subir (si está abajo) para empatar
   function margenEmpate(f) {
     if (f.precioFin >= f.empate) return (f.alDia ? 'puede bajar ' : 'podía bajar ') + F.pct(1 - f.empate / f.precioFin);
     return (f.alDia ? 'debe subir ' : 'debía subir ') + F.pct(f.empate / f.precioFin - 1);
   }
   /* Cuadro comparativo: los conceptos en filas y los inversionistas en columnas (son 5 como máximo, así que siempre
-     cabe), en el orden del pedido: la ganancia, la ganancia repartida en el tiempo y la comparación con el depósito. */
+     cabe), en el orden del pedido: la ganancia, la ganancia repartida en el tiempo y la comparación con el banco. */
   function pintarRentTabla(malos) {
     const T = tasaTxt();
+    const TM = mesTxt();
+    const TE = efTxt();
     const fs = filasRent;
     const anual = (f) => f.compuesta != null;
     const sub = (t) => '<span class="chico">' + t + '</span>';
@@ -1021,20 +1036,21 @@
       { sec: 'Ganancia repartida en el tiempo que la mantuvo' },
       { et: 'Por año (simple)', tit: 'Ganancia total dividida entre los años que la mantuvo', v: (f) => (anual(f) ? cp(f.simple) : '—' + sub(f.dias === 0 ? 'entró hoy' : 'menos de un mes')) },
       { et: 'Por mes (simple)', tit: 'Ganancia total dividida entre los meses que la mantuvo', v: (f) => (anual(f) ? cp(f.mensual) : '—') },
-      { et: 'Anual compuesta', tit: 'La tasa fija que, reinvirtiendo cada año, lleva de lo que puso a lo que tiene (TCAC o CAGR)', fuerte: true, v: (f) => (anual(f) ? '<b>' + cp(f.compuesta) + (f.menosDeUnAnio ? '*' : '') + '</b>' : '—') },
-      { sec: 'Frente a un depósito al ' + T + ' anual compuesto' },
-      { et: 'Tendría en el depósito', tit: 'Lo que tendría si el mismo dinero hubiera estado en el depósito, con los intereses reinvertidos', v: (f) => esc(F.usd(f.valorDep)) },
-      { et: 'Intereses del depósito', v: (f) => esc(F.usd(f.ganDep, { sign: true })) },
-      { et: 'BTC frente al depósito', tit: 'Lo que vale en BTC menos lo que tendría en el depósito', fuerte: true, v: (f) => '<b>' + dinero(f.dif) + '</b>' + sub(f.gana ? 'le ganó' : f.pierde ? 'quedó abajo' : 'empató') },
-      { et: 'Diferencia por año', tit: 'Rentabilidad anual compuesta de BTC menos la tasa del depósito (solo con un año o más)', v: (f) => (f.difPuntos != null ? color(f.difPuntos, esc(F.num(f.difPuntos * 100, 1, true)) + ' puntos') : '—' + (f.anualiza ? sub('menos de un año') : '')) },
-      { et: 'Precio de empate', tit: 'Precio de BTC con el que su inversión valdría lo mismo que el depósito: el precio de compra más el ' + T + ' anual compuesto', v: (f) => esc(F.price(f.empate)) },
-      { et: 'Para empatar, BTC…', tit: 'Cuánto puede bajar BTC desde el precio de hoy (o de la fecha de revisión) y seguir empatado con el depósito, o cuánto tiene que subir para alcanzarlo', v: (f) => esc(margenEmpate(f)) },
+      { et: 'Anual compuesta', tit: 'La tasa fija que, reinvirtiendo cada año, lleva de lo que puso a lo que tiene (TCAC o CAGR). Se compara con la tasa efectiva del banco (' + TE + ')', fuerte: true, v: (f) => (anual(f) ? '<b>' + cp(f.compuesta) + (f.menosDeUnAnio ? '*' : '') + '</b>' + sub('banco: ' + esc(TE)) : '—') },
+      { et: 'Mensual compuesta', tit: 'La tasa que, sumada al saldo cada mes como hace el banco, lleva de lo que puso a lo que tiene. El banco suma ' + TM + ' al mes', v: (f) => (f.mensualComp != null ? cp(f.mensualComp) + sub('banco: ' + esc(TM)) : '—') },
+      { sec: 'Frente al banco al ' + T + ' anual con interés compuesto mensual', nota: TM + ' cada mes = ' + TE + ' efectivo al año' },
+      { et: 'En el banco tendría', tit: 'Lo que tendría si el mismo dinero hubiera estado en el banco, con los intereses sumados al saldo cada mes', v: (f) => esc(F.usd(f.valorDep)) },
+      { et: 'Intereses del banco', v: (f) => esc(F.usd(f.ganDep, { sign: true })) },
+      { et: 'BTC frente al banco', tit: 'Lo que vale en BTC menos lo que tendría en el banco', fuerte: true, v: (f) => '<b>' + dinero(f.dif) + '</b>' + sub(f.gana ? 'le ganó' : f.pierde ? 'quedó abajo' : 'empató') },
+      { et: 'Diferencia por año', tit: 'Rentabilidad anual compuesta de BTC menos la tasa efectiva del banco (' + TE + '); solo con un año o más', v: (f) => (f.difPuntos != null ? color(f.difPuntos, esc(F.num(f.difPuntos * 100, 1, true)) + ' puntos') : '—' + (f.anualiza ? sub('menos de un año') : '')) },
+      { et: 'Precio de empate', tit: 'Precio de BTC con el que su inversión valdría lo mismo que en el banco: el precio de compra, con los mismos intereses del banco', v: (f) => esc(F.price(f.empate)) },
+      { et: 'Para empatar, BTC…', tit: 'Cuánto puede bajar BTC desde el precio de hoy (o de la fecha de revisión) y seguir empatado con el banco, o cuánto tiene que subir para alcanzarlo', v: (f) => esc(margenEmpate(f)) },
     ];
     let h = '<table class="tabla rent"><thead><tr><th scope="col"><span class="vh">Concepto</span></th>' +
       fs.map((f) => '<th class="n" scope="col"><span class="inv-col"><span class="muestra punto" style="background: var(--inv-' + f.n + ')"></span>Inversionista ' + f.n + '</span>' +
         sub(esc(F.fecha(f.a, 'corta') + ' → ' + (f.alDia ? 'hoy' : F.fecha(f.b, 'corta')))) + '</th>').join('') + '</tr></thead><tbody>';
     for (const r of FILAS) {
-      if (r.sec) { h += '<tr class="sec"><th scope="colgroup" colspan="' + (fs.length + 1) + '"><span>' + esc(r.sec) + '</span></th></tr>'; continue; }
+      if (r.sec) { h += '<tr class="sec"><th scope="colgroup" colspan="' + (fs.length + 1) + '"><span>' + esc(r.sec) + (r.nota ? '<span class="sec-nota"> · ' + esc(r.nota) + '</span>' : '') + '</span></th></tr>'; continue; }
       h += '<tr' + (r.fuerte ? ' class="fuerte"' : '') + '><th scope="row"' + (r.tit ? ' title="' + esc(r.tit) + '"' : '') + '>' + esc(r.et) + '</th>' +
         fs.map((f) => '<td class="n">' + r.v(f) + '</td>').join('') + '</tr>';
     }
@@ -1042,7 +1058,8 @@
     const notas = [];
     if (filasRent.some((f) => f.anualiza && f.menosDeUnAnio)) notas.push('* Menos de un año: la tasa anual es una proyección.');
     if (malos.length) notas.push((malos.length === 1 ? 'El inversionista ' + malos[0] + ' tiene' : 'Los inversionistas ' + unirN(malos) + ' tienen') + ' datos incompletos: revísalos en la pestaña «Estudio del precio».');
-    notas.push('Por año (simple) = ganancia total ÷ años. Anual compuesta = (lo que vale ÷ lo que puso) elevado a (1 ÷ años), menos 1. Depósito = lo que puso × (1 + ' + T + ') elevado a los años. Precio de empate = precio de compra × (1 + ' + T + ') elevado a los años.');
+    notas.push('Por año (simple) = ganancia total ÷ años. Anual compuesta = (lo que vale ÷ lo que puso) elevado a (1 ÷ años), menos 1; la mensual compuesta es lo mismo con meses.');
+    notas.push('Banco = lo que puso × (1 + ' + T + ' ÷ 12) elevado a los meses completos (cada mes cierra el mismo día en que entró), más la parte proporcional de los días del mes en curso. Precio de empate = precio de compra × lo mismo que crece el dinero en el banco.');
     $('#notasRent').innerHTML = notas.map((x) => '<span>' + esc(x) + '</span>').join('');
   }
 
@@ -1050,8 +1067,8 @@
     const T = tasaTxt();
     const filas = filasRent.map((f) => ({ n: f.n, r: f.compuesta, aviso: f.anualiza && f.menosDeUnAnio, nota: f.dias === 0 ? 'entró hoy' : 'menos de un mes: no se anualiza' }));
     $('#lienzoBarras').style.height = grafBarras.alto(filas.length) + 'px';
-    grafBarras.dibujar({ filas, ref: st.tasa, refTxt: 'Depósito al ' + T });
-    $('#notaBarras').textContent = 'Cada barra es la rentabilidad anual compuesta de un inversionista; la línea punteada es el depósito al ' + T + '. Las barras que pasan a la derecha de esa línea le ganaron al depósito.' + (filasRent.some((f) => f.anualiza && f.menosDeUnAnio) ? ' Las barras claras con * llevan menos de un año: su tasa anual es una proyección y, si es muy grande, la barra se corta (el número sí es el real).' : '');
+    grafBarras.dibujar({ filas, ref: R.efectiva(st.tasa), refTxt: 'Banco: ' + efTxt() + ' efectivo al año' });
+    $('#notaBarras').textContent = 'Cada barra es la rentabilidad anual compuesta de un inversionista; la línea punteada es el banco: ' + T + ' anual con interés compuesto mensual, que equivale a ' + efTxt() + ' efectivo al año. Las barras que pasan a la derecha de esa línea le ganaron al banco.' + (filasRent.some((f) => f.anualiza && f.menosDeUnAnio) ? ' Las barras claras con * llevan menos de un año: su tasa anual es una proyección y, si es muy grande, la barra se corta (el número sí es el real).' : '');
   }
   function tipBarras(p) {
     const tip = $('#tipBarras');
@@ -1062,15 +1079,15 @@
       fila('Mantuvo', esc(F.duracion(f.dias))) +
       fila('Ganancia total', cp(f.total)) +
       (f.compuesta != null ? fila('Por año (simple)', cp(f.simple)) + fila('Anual compuesta', '<b>' + cp(f.compuesta) + (f.menosDeUnAnio ? '*' : '') + '</b>') : '') +
-      fila('Depósito', esc(tasaTxt()) + ' anual') +
-      fila('BTC frente al depósito', dinero(f.dif)) + '</div>';
+      fila('Banco', esc(efTxt()) + ' efectivo al año') +
+      fila('BTC frente al banco', dinero(f.dif)) + '</div>';
     ponerTip(tip, p.x, p.y, p.W, p.H);
   }
 
   function veredicto(f) {
     if (f.dias === 0) return 'Entró hoy: todavía no hay recorrido.';
-    let t = (f.alDia ? 'Hoy' : 'Al ' + esc(F.fecha(f.b, 'corta'))) + ': en BTC <b>' + esc(F.usd(f.valor)) + '</b> · al ' + esc(tasaTxt()) + ' <b>' + esc(F.usd(f.valorDep)) + '</b> · diferencia ' + dinero(f.dif) + '.';
-    if (f.adelante != null) t += ' Estuvo por delante del depósito el ' + esc(F.pct(f.adelante, f.adelante > 0 && f.adelante < 0.1 ? 1 : 0)) + ' de los días.';
+    let t = (f.alDia ? 'Hoy' : 'Al ' + esc(F.fecha(f.b, 'corta'))) + ': en BTC <b>' + esc(F.usd(f.valor)) + '</b> · en el banco <b>' + esc(F.usd(f.valorDep)) + '</b> · diferencia ' + dinero(f.dif) + '.';
+    if (f.adelante != null) t += ' Estuvo por delante del banco el ' + esc(F.pct(f.adelante, f.adelante > 0 && f.adelante < 0.1 ? 1 : 0)) + ' de los días.';
     return t;
   }
   function pintarRentMinis() {
@@ -1078,12 +1095,12 @@
     const paso = 100 / filasRent.length;
     const multi = filasRent.map((f, i) => 'var(--inv-' + f.n + ') ' + (i * paso).toFixed(2) + '% ' + ((i + 1) * paso).toFixed(2) + '%').join(', ');
     $('#leyendaRent').innerHTML = '<span><span class="muestra multicolor" style="background: linear-gradient(90deg, ' + multi + ')"></span>Su inversión en BTC (con el color de cada inversionista)</span>' +
-      '<span><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>El mismo dinero en un depósito al ' + esc(T) + ' anual compuesto</span>';
+      '<span><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>El mismo dinero en el banco al ' + esc(T) + ' anual, con interés compuesto mensual</span>';
     const cont = $('#minis');
     cont.innerHTML = filasRent.map((f) =>
       '<div class="mini" data-n="' + f.n + '">' +
       '<h4><span class="muestra" style="background: var(--inv-' + f.n + ')"></span>Inversionista ' + f.n + ' · entró el ' + esc(F.fecha(f.a, 'corta')) + ' con ' + esc(F.usd(f.monto)) + '</h4>' +
-      '<div class="lienzo alto-s"><canvas role="img" aria-label="' + esc('Inversionista ' + f.n + ': su inversión en BTC frente al depósito al ' + T + ', día a día') + '"></canvas><div class="tip" hidden></div></div>' +
+      '<div class="lienzo alto-s"><canvas role="img" aria-label="' + esc('Inversionista ' + f.n + ': su inversión en BTC frente al mismo dinero en el banco al ' + T + ', día a día') + '"></canvas><div class="tip" hidden></div></div>' +
       '<p class="veredicto">' + veredicto(f) + '</p></div>').join('');
     minis = filasRent.map((f) => {
       const caja = cont.querySelector('.mini[data-n="' + f.n + '"]');
@@ -1091,7 +1108,7 @@
       const g = GR.inversionistas(caja.querySelector('canvas'), Object.assign({ onPunto: (p) => tipMini(p, f, tip), vacio: 'Entró hoy: todavía no hay recorrido.' }, FMT_INV));
       const pts = (k) => f.serie.map((q) => ({ t: q.t, m: q[k] / f.monto, valor: q[k], pct: q[k] / f.monto - 1 }));
       g.dibujar({ series: [
-        { n: f.n, gris: true, punteada: true, rotulo: T, nombre: 'Al ' + T, puntos: pts('dep') },
+        { n: f.n, gris: true, punteada: true, rotulo: 'Banco', nombre: 'En el banco', puntos: pts('dep') },
         { n: f.n, rotulo: 'BTC', nombre: 'En BTC', puntos: pts('valor') },
       ] });
       return { f, g };
@@ -1103,7 +1120,7 @@
     if (!vb && !vd) { tip.hidden = true; return; }
     let h = '<div class="t1">' + esc(mayus(F.fecha((vb || vd).p.t, 'diaSemana'))) + '</div>';
     if (vb) h += '<div class="fila-inv"><span class="muestra linea" style="border-color: var(--inv-' + f.n + ')"></span>En BTC<b>' + esc(F.usd(vb.p.valor)) + ' · ' + cp(vb.p.pct) + '</b></div>';
-    if (vd) h += '<div class="fila-inv"><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>Al ' + esc(tasaTxt()) + '<b>' + esc(F.usd(vd.p.valor)) + ' · ' + cp(vd.p.pct) + '</b></div>';
+    if (vd) h += '<div class="fila-inv"><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>En el banco<b>' + esc(F.usd(vd.p.valor)) + ' · ' + cp(vd.p.pct) + '</b></div>';
     if (vb && vd) h += '<div class="fila-inv">Diferencia<b>' + dinero(vb.p.valor - vd.p.valor) + '</b></div>';
     tip.innerHTML = h;
     ponerTip(tip, p.x, 40, p.W, p.H);
@@ -1111,13 +1128,13 @@
 
   function pintarRentTexto() {
     secsRent = R.informe(filasRent, st.tasa);
-    $('#anRentEstado').textContent = 'Frente a un depósito al ' + tasaTxt() + ' anual compuesto · ' + filasRent.length + (filasRent.length === 1 ? ' inversionista' : ' inversionistas');
+    $('#anRentEstado').textContent = 'Frente al banco al ' + tasaTxt() + ' anual con interés compuesto mensual · ' + filasRent.length + (filasRent.length === 1 ? ' inversionista' : ' inversionistas');
     $('#anRentTexto').innerHTML = secsRent.map((s) => '<section><h3>' + (s.n ? '<span class="muestra" style="background: var(--inv-' + s.n + ')"></span>' : '') + esc(s.titulo) + '</h3>' +
       s.parrafos.map((p) => '<p>' + htmlSeg(segmentos(p), Infinity) + '</p>').join('') + '</section>').join('');
   }
   function copiarRent() {
     if (!secsRent.length) return;
-    copiarTexto('ESTUDIO BTC · RENTABILIDAD ANUAL FRENTE A UN DEPÓSITO AL ' + tasaTxt() + ' ANUAL COMPUESTO\n\n' + AN.texto(secsRent), $('#btnCopiarRent'));
+    copiarTexto('ESTUDIO BTC · RENTABILIDAD ANUAL FRENTE AL BANCO AL ' + tasaTxt() + ' ANUAL CON INTERÉS COMPUESTO MENSUAL\n\n' + AN.texto(secsRent), $('#btnCopiarRent'));
   }
 
   /* ---------- Arranque ---------- */

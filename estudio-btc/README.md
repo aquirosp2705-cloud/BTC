@@ -63,4 +63,11 @@ Abrir `tests/correr.html` en el navegador (con un servidor local, por ejemplo `p
 
 ## Al cambiar archivos
 
-Los archivos se cargan con `?v=3`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v3`), para que los navegadores tomen la versión nueva.
+Los archivos se cargan con `?v=4`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v4`), para que los navegadores tomen la versión nueva.
+
+## Ver los cambios publicados
+
+- La app pide la página (el HTML) siempre preguntándole a GitHub si cambió (`sw.js`), porque GitHub deja que el navegador la guarde 10 minutos.
+- Al abrirla, al volver a la ventana y cada 10 minutos, compara el `?v=` de `app.js` de la página abierta con el de la publicada; si son distintos, muestra el aviso «Hay una versión nueva del Estudio BTC» con el botón «Actualizar ahora».
+- El botón **«Actualizar»** de la cabecera trae siempre la última versión publicada: primero baja la página nueva (si no hay conexión no borra nada), luego quita el modo sin conexión de esta app y su copia guardada (`eb-app-*`; no toca Control Cripto) y recarga. Al volver dice «Listo: estás viendo la última versión publicada.».
+- Ese código va dentro de `index.html` (no en `app.js`) para que funcione aunque algún archivo de la app esté viejo o falle.

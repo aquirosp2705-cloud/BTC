@@ -158,6 +158,14 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .btn.primario:hover { filter: brightness(1.06); }
 .btn.chico { min-height: 30px; padding: 4px 10px; font-size: 13px; }
 .btn.icono { width: 38px; padding: 0; font-size: 18px; }
+/* Botón «Actualizar» de la cabecera y aviso de versión nueva */
+.btn.actualizar .giro { font-size: 17px; line-height: 1; display: inline-block; }
+.btn.actualizar:disabled .giro { animation: girar 1s linear infinite; }
+.btn.actualizar.hay-nueva { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.actualizar.hay-nueva:hover { filter: brightness(1.06); }
+@keyframes girar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn.actualizar:disabled .giro { animation: none; } }
+.aviso-version { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius-s); color: var(--ink); font-size: 14px; font-weight: 550; }
 
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius-s); overflow: hidden; background: var(--panel-2); }
 .seg button { border: 0; background: transparent; padding: 6px 11px; min-height: 34px; cursor: pointer; font-size: 13.5px; color: var(--ink-2); border-left: 1px solid var(--line); }

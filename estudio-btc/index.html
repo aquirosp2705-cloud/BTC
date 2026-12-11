@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="css/estudio.css?v=3">
+  <link rel="stylesheet" href="css/estudio.css?v=4">
   <script>
     try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
   </script>
@@ -27,9 +27,15 @@
     </div>
     <div class="top-der">
       <div class="vivo" id="vivo" data-estado="cargando"><span class="luz" aria-hidden="true"></span><span id="vivoTxt">Cargando datos…</span></div>
+      <button type="button" id="btnActualizar" class="btn actualizar" data-actualizar title="Traer la última versión publicada del Estudio BTC"><span class="giro" aria-hidden="true">↻</span><span class="txt">Actualizar</span></button>
       <button type="button" id="btnTema" class="btn icono" aria-label="Cambiar entre tema claro y oscuro" title="Tema claro u oscuro">◐</button>
     </div>
   </header>
+
+  <div class="aviso-version" id="avisoVersion" role="status" hidden>
+    <span id="avisoVersionTxt">Hay una versión nueva del Estudio BTC.</span>
+    <button type="button" class="btn chico primario" id="btnAvisoActualizar" data-actualizar>Actualizar ahora</button>
+  </div>
 
   <nav class="vistas" role="tablist" aria-label="Pestañas">
     <button type="button" role="tab" id="tabEstudio" data-vista="estudio" aria-controls="vistaEstudio" aria-selected="true">Estudio del precio</button>
@@ -210,12 +216,80 @@
   </footer>
 </div>
 
-<script src="js/formato.js?v=3"></script>
-<script src="js/eventos.js?v=3"></script>
-<script src="js/analisis.js?v=3"></script>
-<script src="js/analista.js?v=3"></script>
-<script src="js/rentabilidad.js?v=3"></script>
-<script src="js/grafico.js?v=3"></script>
-<script src="js/app.js?v=3"></script>
+<script src="js/formato.js?v=4"></script>
+<script src="js/eventos.js?v=4"></script>
+<script src="js/analisis.js?v=4"></script>
+<script src="js/analista.js?v=4"></script>
+<script src="js/rentabilidad.js?v=4"></script>
+<script src="js/grafico.js?v=4"></script>
+<script src="js/app.js?v=4"></script>
+<script>
+  /* «Actualizar»: trae la última versión publicada (borra la copia guardada de esta app y recarga la página).
+     Además, al abrir y cada vez que se vuelve a la ventana, pregunta a GitHub si hay una versión nueva y avisa.
+     Va aquí, dentro de la página, para que funcione aunque algún archivo de la app esté viejo o falle. */
+  (() => {
+    const aviso = document.getElementById('avisoVersion');
+    const avisoTxt = document.getElementById('avisoVersionTxt');
+    const avisoBtn = document.getElementById('btnAvisoActualizar');
+    const boton = document.getElementById('btnActualizar');
+    const botonTxt = boton.querySelector('.txt');
+    const BANDERA = 'estudio-btc:actualizado';
+    // La versión es el número ?v= con que se carga app.js (el mismo de todos los archivos)
+    const version = (txt) => { const m = /js\/app\.js\?v=([\w.-]+)/.exec(txt || ''); return m ? m[1] : ''; };
+    const actual = version((document.querySelector('script[src*="js/app.js"]') || { getAttribute: () => '' }).getAttribute('src'));
+    const pagina = location.pathname;
+
+    function mostrar(txt, conBoton) {
+      avisoTxt.textContent = txt;
+      avisoBtn.hidden = !conBoton;
+      aviso.hidden = false;
+    }
+    function ocupado(si) {
+      document.querySelectorAll('[data-actualizar]').forEach((b) => { b.disabled = si; });
+      botonTxt.textContent = si ? 'Actualizando…' : 'Actualizar';
+    }
+
+    async function actualizar() {
+      ocupado(true);
+      try {
+        // Primero se trae la página nueva: si no hay conexión, no se borra nada
+        const r = await fetch(pagina, { cache: 'reload' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if ('serviceWorker' in navigator) { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.unregister(); }
+        if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.filter((k) => k.startsWith('eb-app-')).map((k) => caches.delete(k))); }
+        try { sessionStorage.setItem(BANDERA, '1'); } catch (e) { /* sin almacenamiento */ }
+        location.reload();
+      } catch (e) {
+        ocupado(false);
+        mostrar('No pude actualizar: revisa la conexión a internet y vuelve a intentarlo.', false);
+      }
+    }
+
+    let ultima = 0;
+    async function revisar() {
+      if (!actual || Date.now() - ultima < 60000) return;
+      ultima = Date.now();
+      try {
+        const r = await fetch(pagina, { cache: 'no-store' });
+        if (!r.ok) return;
+        const nueva = version(await r.text());
+        if (nueva && nueva !== actual) {
+          mostrar('Hay una versión nueva del Estudio BTC.', true);
+          boton.classList.add('hay-nueva');
+          boton.title = 'Hay una versión nueva: tócalo para verla';
+        }
+      } catch (e) { /* sin conexión: se revisa la próxima vez */ }
+    }
+
+    document.querySelectorAll('[data-actualizar]').forEach((b) => b.addEventListener('click', actualizar));
+    // Recién actualizada: confirmarlo unos segundos
+    let recien = false;
+    try { recien = sessionStorage.getItem(BANDERA) === '1'; sessionStorage.removeItem(BANDERA); } catch (e) { /* sin almacenamiento */ }
+    if (recien) { mostrar('Listo: estás viendo la última versión publicada.', false); setTimeout(() => { aviso.hidden = true; }, 6000); }
+    setTimeout(revisar, 2500);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) revisar(); });
+    setInterval(() => { if (!document.hidden) revisar(); }, 10 * 60000);
+  })();
+</script>
 </body>
 </html>

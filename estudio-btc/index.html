@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="css/estudio.css?v=4">
+  <link rel="stylesheet" href="css/estudio.css?v=5">
   <script>
     try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
   </script>
@@ -216,15 +216,15 @@
   </footer>
 </div>
 
-<script src="js/formato.js?v=4"></script>
-<script src="js/eventos.js?v=4"></script>
-<script src="js/analisis.js?v=4"></script>
-<script src="js/analista.js?v=4"></script>
-<script src="js/rentabilidad.js?v=4"></script>
-<script src="js/grafico.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/formato.js?v=5"></script>
+<script src="js/eventos.js?v=5"></script>
+<script src="js/analisis.js?v=5"></script>
+<script src="js/analista.js?v=5"></script>
+<script src="js/rentabilidad.js?v=5"></script>
+<script src="js/grafico.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 <script>
-  /* «Actualizar»: trae la última versión publicada (borra la copia guardada de esta app y recarga la página).
+  /* «Actualizar»: trae la última versión publicada y recarga la página (el modo sin conexión se pone al día solo).
      Además, al abrir y cada vez que se vuelve a la ventana, pregunta a GitHub si hay una versión nueva y avisa.
      Va aquí, dentro de la página, para que funcione aunque algún archivo de la app esté viejo o falle. */
   (() => {
@@ -252,11 +252,17 @@
     async function actualizar() {
       ocupado(true);
       try {
-        // Primero se trae la página nueva: si no hay conexión, no se borra nada
+        // 1) Traer la página nueva de GitHub. Sin internet no se toca nada: o el navegador ya sabe que está desconectado,
+        //    o la respuesta viene de la copia guardada (el modo sin conexión la marca con x-estudio-copia).
+        if (navigator.onLine === false) throw new Error('sin conexión');
         const r = await fetch(pagina, { cache: 'reload' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        if ('serviceWorker' in navigator) { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.unregister(); }
-        if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.filter((k) => k.startsWith('eb-app-')).map((k) => caches.delete(k))); }
+        if (!r.ok || r.headers.get('x-estudio-copia')) throw new Error('sin conexión');
+        // 2) Que el modo sin conexión también se ponga al día: si cambió, el nuevo se instala con copias recién traídas.
+        //    No se lo quita ni se borra su copia: Chrome lo reactivaría sin copia y la app no abriría sin internet.
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) await reg.update().catch(() => { /* se pondrá al día la próxima vez */ });
+        }
         try { sessionStorage.setItem(BANDERA, '1'); } catch (e) { /* sin almacenamiento */ }
         location.reload();
       } catch (e) {
@@ -271,7 +277,7 @@
       ultima = Date.now();
       try {
         const r = await fetch(pagina, { cache: 'no-store' });
-        if (!r.ok) return;
+        if (!r.ok || r.headers.get('x-estudio-copia')) return; // sin conexión: es la copia guardada, no lo publicado
         const nueva = version(await r.text());
         if (nueva && nueva !== actual) {
           mostrar('Hay una versión nueva del Estudio BTC.', true);

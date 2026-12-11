@@ -63,11 +63,13 @@ Abrir `tests/correr.html` en el navegador (con un servidor local, por ejemplo `p
 
 ## Al cambiar archivos
 
-Los archivos se cargan con `?v=4`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v4`), para que los navegadores tomen la versión nueva.
+Los archivos se cargan con `?v=5`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v5`), para que los navegadores tomen la versión nueva.
 
 ## Ver los cambios publicados
 
 - La app pide la página (el HTML) siempre preguntándole a GitHub si cambió (`sw.js`), porque GitHub deja que el navegador la guarde 10 minutos.
 - Al abrirla, al volver a la ventana y cada 10 minutos, compara el `?v=` de `app.js` de la página abierta con el de la publicada; si son distintos, muestra el aviso «Hay una versión nueva del Estudio BTC» con el botón «Actualizar ahora».
-- El botón **«Actualizar»** de la cabecera trae siempre la última versión publicada: primero baja la página nueva (si no hay conexión no borra nada), luego quita el modo sin conexión de esta app y su copia guardada (`eb-app-*`; no toca Control Cripto) y recarga. Al volver dice «Listo: estás viendo la última versión publicada.».
+- El botón **«Actualizar»** de la cabecera trae siempre la última versión publicada: primero baja la página nueva (si no hay conexión avisa y no toca nada), luego le pide al modo sin conexión que se ponga al día (`update()`: si `sw.js` cambió, el nuevo se instala con copias recién traídas) y recarga. Al volver dice «Listo: estás viendo la última versión publicada.».
+- No quita el modo sin conexión ni borra su copia: Chrome lo reactiva al volver a registrarlo, pero sin la copia, y la app no abriría sin internet hasta la siguiente vez (se vio en la versión 4).
+- Sin internet, el modo sin conexión responde con la copia guardada; por eso `sw.js` marca esas respuestas con la cabecera `x-estudio-copia: 1`, y el botón (y la revisión de versión) las reconoce: avisa «No pude actualizar: revisa la conexión…» y no recarga.
 - Ese código va dentro de `index.html` (no en `app.js`) para que funcione aunque algún archivo de la app esté viejo o falle.

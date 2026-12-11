@@ -790,3 +790,41 @@ tr.ord-hit td { background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .sheet-foot .back-end svg { width: 20px; height: 20px; stroke-width: 2.6; flex: none; }
 /* Los avisos aparecen por encima de la barra de volver, sin taparla */
 dialog.sheet #toasts { bottom: calc(82px + env(safe-area-inset-bottom)); }
+
+/* ---------- ¿Cuánto comprar para bajar tu promedio? (al precio de hoy) ---------- */
+#avg-body { padding: 0 18px 16px; display: grid; gap: 12px; }
+.ap-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 18px; align-items: center; }
+.ap-kv { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ap-kv dd { white-space: normal; }
+.ap-kv .sub-line { font-weight: 500; }
+.ap-price { color: var(--accent); font-weight: 750; }
+.ap-answer {
+  padding: 12px 14px; border-radius: 12px; font-size: 14.5px; line-height: 1.55; max-width: 980px;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+.ap-answer b { font-weight: 700; }
+.ap-ladder { border: 1px solid var(--line); border-radius: 12px; }
+.ap-ladder .tbl th { white-space: normal; vertical-align: bottom; }
+.ap-ladder .tbl td { padding-top: 9px; padding-bottom: 9px; }
+.ap-ladder .tbl tbody tr:nth-child(2) td { background: var(--panel-2); }
+.ap-calc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.ap-field { align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.ap-field input[type="text"] { background: var(--panel); }
+.ap-res { font-size: 14px; line-height: 1.55; min-height: 1.55em; }
+.ap-res b { font-weight: 700; }
+.ap-res.muted { color: var(--ink-2); }
+.ap-warn { color: var(--warn); font-weight: 600; }
+.ap-short { display: none; }
+@media (max-width: 1100px) { .ap-top { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  #avg-body { padding: 0 12px 12px; }
+  .ap-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-calc { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .ap-long { display: none; }
+  .ap-short { display: inline; }
+  .ap-ladder .tbl th, .ap-ladder .tbl td { padding-left: 8px; padding-right: 8px; font-size: 13px; }
+  .ap-ladder .tbl th:first-child, .ap-ladder .tbl td:first-child { padding-left: 12px; }
+  .ap-ladder .tbl th:last-child, .ap-ladder .tbl td:last-child { padding-right: 12px; }
+}

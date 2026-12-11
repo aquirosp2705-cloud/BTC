@@ -393,9 +393,60 @@
     return { price: target, value: m.value, pnl: m.pnl, pnlPct: m.pnlPct };
   }
 
+  /* ---------------- Promediar: cuánto comprar al precio de hoy ----------------
+     Comprar `usd` al precio `price` deja el promedio en (invertido + usd) ÷ (monedas + usd ÷ price).
+     Cada compra acerca el promedio al precio de hoy, pero nunca lo iguala: lo ya comprado sigue pesando.
+     Acercarlo una fracción f del camino (de tu promedio al precio de hoy) cuesta valor × f ÷ (1 − f):
+     la mitad del camino = lo que hoy valen tus monedas; el 90 % = nueve veces eso; el 100 % = infinito. */
+  function holding(pos) {
+    const qty = pos && isNum(pos.qty) && pos.qty > 0 ? pos.qty : 0;
+    const invested = pos && isNum(pos.invested) && pos.invested > 0 ? pos.invested : 0;
+    return { qty, invested, avg: qty > EPS ? invested / qty : NaN };
+  }
+
+  function avgAfterBuy(pos, price, usd) {
+    const h = holding(pos);
+    if (!(price > 0) || !(usd >= 0) || !isNum(usd)) return NaN;
+    const q = h.qty + usd / price;
+    return q > EPS ? (h.invested + usd) / q : NaN;
+  }
+
+  /* US$ a comprar al precio de hoy para que el promedio quede en `target`.
+     → { usd, qty } si se puede; si no, { usd: NaN, why }:
+       'none'  sin posición, sin precio o sin objetivo;
+       'same'  el objetivo ya es tu promedio (no hace falta comprar);
+       'away'  el objetivo está al otro lado de tu promedio: comprar al precio de hoy lo mueve hacia el precio, no hacia allá;
+       'never' el objetivo es el precio de hoy o va más allá: ningún monto alcanza. */
+  function buyForAvg(pos, price, target) {
+    const h = holding(pos);
+    if (!(h.qty > EPS) || !(price > 0) || !(target > 0)) return { usd: NaN, qty: NaN, why: 'none' };
+    const A = h.avg;
+    const tol = Math.max(1e-9, A * 1e-9);
+    if (Math.abs(target - A) <= tol) return { usd: 0, qty: 0, why: 'same' };
+    if ((target - A) * (price - A) < 0) return { usd: NaN, qty: NaN, why: 'away' };
+    if ((target - price) * (A - price) <= 0 || Math.abs(target - price) <= Math.max(1e-9, price * 1e-9)) return { usd: NaN, qty: NaN, why: 'never' };
+    const usd = (price * (h.invested - h.qty * target)) / (target - price);
+    return { usd, qty: usd / price, why: '' };
+  }
+
+  /* Tabla de pasos: cuánto comprar para recorrer cada fracción del camino hacia el precio de hoy.
+     gap = cuánto debe moverse el precio de hoy para llegar al promedio nuevo (positivo = debe subir). */
+  function avgLadder(pos, price, fracs) {
+    const h = holding(pos);
+    if (!(h.qty > EPS) || !(price > 0)) return null;
+    const value = h.qty * price;
+    const steps = (fracs || [0.25, 0.5, 0.75, 0.9, 0.99]).filter((f) => f > 0 && f < 1).map((f) => {
+      const usd = (value * f) / (1 - f);
+      const avg = h.avg - f * (h.avg - price);
+      return { f, usd, qty: usd / price, avg, gap: avg / price - 1 };
+    });
+    return { qty: h.qty, invested: h.invested, avg: h.avg, price, value, gap: h.avg / price - 1, steps };
+  }
+
   return {
     DAY, EPS, PERIODS, isNum, uid, startOfDay, tzParam, periodStats, seriesStats, candlesFromPoints,
     positionMetrics, totals, buy, sell, edit, remove, setCash, scenario, initPositions,
     orderWhen, orderHit, orderDistance, addOrder, updateOrder, cancelOrder, fillOrder, projectBuys,
+    avgAfterBuy, buyForAvg, avgLadder,
   };
 });

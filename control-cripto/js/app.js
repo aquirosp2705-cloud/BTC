@@ -209,6 +209,7 @@
       const cls = [baseCls, flash].filter(Boolean).join(' ');
       if (el.className !== cls) el.className = cls;
     }
+    paintAvgPlan();
   }
 
   /* ---------------- Render principal ---------------- */
@@ -238,6 +239,7 @@
     renderCash();
     renderAlloc();
     renderPositions();
+    renderAvgPlan();
     renderOrders();
     renderRanges();
     renderHistory();
@@ -401,6 +403,197 @@
       '<div class="row"><button type="button" class="btn primary" data-act="init">' + ICON.list + 'Cargar mis posiciones</button>' +
       '<button type="button" class="btn" data-act="buy">' + ICON.plus + 'Agregar compra</button>' +
       '<button type="button" class="btn" data-act="demo">Ver con datos de ejemplo</button></div></div>';
+  }
+
+  /* ---------- ¿Cuánto comprar para bajar tu promedio? (al precio de hoy; solo es un cálculo) ----------
+     El recuadro se dibuja solo cuando cambian tus monedas o la moneda elegida (así no se borra lo que escribes);
+     las cifras las pone paintAvgPlan() con cada precio nuevo y con cada tecla. */
+  const AP_FRACS = [0.25, 0.5, 0.75, 0.9, 0.99];
+  const AP_STEP = ['¼', '½', '¾', '90 %', '99 %'];
+  const apState = { sym: null, usd: '', tgt: '', sig: '', els: null };
+  const apB = (t, pv) => '<b' + (pv ? ' class="pv"' : '') + '>' + esc(t) + '</b>';
+  function apPut(el, html) { if (el && el._h !== html) { el._h = html; el.innerHTML = html; } }
+
+  function avgSyms() {
+    const s = snap || makeSnap();
+    const val = (sym) => { const r = s.rows.get(sym); return r && r.m && isNum(r.m.value) ? r.m.value : 0; };
+    const pos = store.state.positions;
+    return Object.keys(pos).filter((sym) => pos[sym] && pos[sym].qty > calc.EPS).sort((a, b) => val(b) - val(a));
+  }
+
+  function renderAvgPlan() {
+    const syms = avgSyms();
+    $('#sec-avg').hidden = !syms.length;
+    if (!syms.length) { apState.sig = ''; apState.els = null; $('#avg-body').innerHTML = ''; $('#avg-coins').innerHTML = ''; return; }
+    if (!syms.includes(apState.sym)) { apState.sym = syms.includes('BTC') ? 'BTC' : syms[0]; apState.usd = ''; apState.tgt = ''; }
+    const sym = apState.sym;
+    const sig = syms.slice().sort().join(',') + '|' + sym;
+    if (sig === apState.sig && apState.els) return;
+    apState.sig = sig;
+    const seg = $('#avg-coins');
+    seg.hidden = syms.length < 2;
+    seg.innerHTML = syms.length < 2 ? '' : syms.map((s) => '<button type="button" data-apsym="' + esc(s) + '" aria-pressed="' + (s === sym) + '">' + esc(s) + '</button>').join('');
+    const rows = AP_FRACS.map((f, i) => '<tr><td class="l">' + esc(AP_STEP[i]) + '<span class="ap-long"> del camino</span></td>' +
+      '<td><b class="pv" data-ap="u' + i + '"></b></td>' +
+      '<td class="col-hide-md"><span class="pv" data-ap="q' + i + '"></span></td>' +
+      '<td><b class="pv" data-ap="a' + i + '"></b></td>' +
+      '<td data-ap="g' + i + '"></td></tr>').join('');
+    $('#avg-body').innerHTML =
+      '<div class="ap-top">' + coinCell(sym, 'Tu posición hoy') +
+        '<dl class="stats-grid ap-kv">' +
+          '<div><dt>Tu promedio</dt><dd><span class="pv avg-v" data-ap="avg"></span></dd></div>' +
+          '<div><dt>Precio de hoy</dt><dd><span class="ap-price" data-ap="price"></span></dd></div>' +
+          '<div><dt>Tienes</dt><dd data-ap="hold"></dd></div>' +
+          '<div><dt data-ap="belbl">Para no perder</dt><dd data-ap="be"></dd></div>' +
+        '</dl></div>' +
+      '<p class="ap-answer" data-ap="answer"></p>' +
+      '<div class="scroll ap-ladder" data-ap="ladder"><table class="tbl"><thead><tr>' +
+        '<th class="l"><span class="ap-long">Cuánto acercas tu promedio al precio de hoy</span><span class="ap-short">Cuánto lo acercas</span></th><th>Si compras</th><th class="col-hide-md">Recibes</th><th>Tu promedio quedaría en</th><th data-ap="ghdr">Para no perder, debe subir</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="ap-calc">' +
+        '<div class="field ap-field"><label for="ap-usd">Si compro (US$)</label>' +
+          '<input id="ap-usd" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500 o 300+200" data-money>' +
+          '<div class="chips" data-ap="chips"></div>' +
+          '<p class="ap-res" data-ap="rusd" aria-live="polite"></p></div>' +
+        '<div class="field ap-field"><label for="ap-tgt">Quiero que mi promedio quede en (US$)</label>' +
+          '<input id="ap-tgt" type="text" inputmode="decimal" autocomplete="off">' +
+          '<p class="ap-res" data-ap="rtgt" aria-live="polite"></p></div>' +
+      '</div>' +
+      '<p class="proj-note">Calculado al precio de hoy y sin la comisión del exchange. No cuenta tus órdenes pendientes (eso está en «Tu promedio después del trading»). Es un cálculo, no una recomendación de inversión.</p>';
+    $('#ap-usd').value = apState.usd;
+    $('#ap-tgt').value = apState.tgt;
+    mathOps($('#ap-usd'));
+    mathOps($('#ap-tgt'));
+    apState.els = {};
+    $$('#sec-avg [data-ap]').forEach((el) => { apState.els[el.dataset.ap] = el; });
+  }
+
+  function paintAvgPlan() {
+    const E = apState.els;
+    const sym = apState.sym;
+    if (!E || !sym || $('#sec-avg').hidden) return;
+    const pos = store.state.positions[sym];
+    if (!pos) return;
+    const s = snap || makeSnap();
+    const r = s.rows.get(sym);
+    const q = (r && r.q) || {};
+    const price = isNum(q.price) && q.price > 0 ? q.price : NaN;
+    const avg = pos.qty > calc.EPS ? pos.invested / pos.qty : NaN;
+    const L = isNum(price) ? calc.avgLadder(pos, price, AP_FRACS) : null;
+    // loss: tu promedio está sobre el precio de hoy (comprar lo baja) · gain: está por debajo (comprar lo sube)
+    const mode = !L ? 'wait' : L.gap > 1e-4 ? 'loss' : L.gap < -1e-4 ? 'gain' : 'even';
+    const P = fmt.price(price);
+    const A = fmt.price(avg);
+    const title = mode === 'loss' ? '¿Cuánto comprar para bajar tu promedio?' : 'Así cambia tu promedio si compras hoy';
+    if ($('#avg-title').textContent !== title) $('#avg-title').textContent = title;
+    const sub = isNum(price) ? 'Comprando ' + sym + ' a ' + P + ' (precio de hoy)' : 'Esperando el precio de ' + sym + '…';
+    if ($('#avg-sub').textContent !== sub) $('#avg-sub').textContent = sub;
+
+    apPut(E.avg, esc(A));
+    apPut(E.price, isNum(price) ? esc(P) : esc(q.err ? 'Sin datos' : '…'));
+    apPut(E.hold, '<span class="pv">' + esc(fmt.qty(pos.qty) + ' ' + sym) + '</span>' + (L ? '<span class="sub-line pv">valen ' + esc(fmt.usd(L.value)) + '</span>' : ''));
+    apPut(E.belbl, mode === 'gain' ? 'Ganancia sobre tu promedio' : 'Para no perder');
+    if (mode === 'loss') apPut(E.be, '<span class="down">' + esc(sym + ' debe subir ' + fmt.pct(L.gap)) + '</span>');
+    else if (mode === 'gain') apPut(E.be, '<span class="up">' + esc(fmt.pct(price / avg - 1)) + '</span>');
+    else if (mode === 'even') apPut(E.be, 'Estás en tu promedio');
+    else apPut(E.be, '—');
+
+    // La respuesta directa: igualar el precio de hoy no se puede; así se acerca.
+    let ans;
+    if (mode === 'loss') {
+      ans = 'Para que tu promedio quede igual al precio de hoy (' + apB(P) + ') no alcanza ningún monto: cada compra entra a ese precio, ' +
+        'pero lo que ya pagaste (' + apB(A, 1) + ' en promedio) sigue pesando, así que el promedio se acerca sin llegar nunca. ' +
+        'Regla fácil: comprar lo mismo que hoy valen tus ' + esc(sym) + ' (' + apB(fmt.usd(L.value), 1) + ') te deja a mitad de camino.';
+    } else if (mode === 'gain') {
+      ans = 'Tu promedio (' + apB(A, 1) + ') está por debajo del precio de hoy (' + apB(P) + '): comprar ahora lo sube hacia ese precio, sin llegar nunca a igualarlo. ' +
+        'Comprar lo mismo que hoy valen tus ' + esc(sym) + ' (' + apB(fmt.usd(L.value), 1) + ') lo sube hasta la mitad de camino.';
+    } else if (mode === 'even') {
+      ans = 'Tu promedio ya está en el precio de hoy (' + apB(P) + '): comprar ahora casi no lo cambia.';
+    } else {
+      ans = 'Esperando el precio de ' + esc(sym) + ' para calcular…';
+    }
+    apPut(E.answer, ans);
+
+    const ladder = mode === 'loss' || mode === 'gain';
+    E.ladder.hidden = !ladder;
+    if (ladder) {
+      apPut(E.ghdr, mode === 'loss' ? 'Para no perder, debe subir' : 'Ganancia sobre el promedio');
+      L.steps.forEach((st, i) => {
+        apPut(E['u' + i], esc(fmt.usd(st.usd)));
+        apPut(E['q' + i], esc(fmt.qty(st.qty) + ' ' + sym));
+        apPut(E['a' + i], esc(fmt.price(st.avg)));
+        apPut(E['g' + i], esc(mode === 'loss' ? fmt.pct(st.gap) : fmt.pct(price / st.avg - 1)));
+      });
+    }
+
+    // Botones para llenar «Si compro» con tu disponible
+    const cash = isNum(store.state.cash) ? store.state.cash : 0;
+    const res = reservedCash();
+    const free = cash - res;
+    let chips = '';
+    if (cash > 0.004) chips += '<button type="button" class="chip-btn plain" data-apfill="' + cash.toFixed(2) + '"><span>Todo mi disponible (<span class="pv">' + esc(fmt.usd(cash)) + '</span>)</span></button>';
+    if (res > 0.004 && free > 0.004) chips += '<button type="button" class="chip-btn plain" data-apfill="' + free.toFixed(2) + '"><span>Solo lo libre (<span class="pv">' + esc(fmt.usd(free)) + '</span>)</span></button>';
+    apPut(E.chips, chips);
+    E.chips.hidden = !chips;
+
+    // Cuánto le falta al precio para tu promedio nuevo (o cuánto ganas sobre él)
+    const after = (a2) => (a2 > price * (1 + 1e-4)
+      ? ' Para no perder, ' + esc(sym) + ' tendría que subir ' + apB(fmt.pct(a2 / price - 1)) + (mode === 'loss' ? ' (hoy necesita ' + esc(fmt.pct(L.gap)) + ').' : '.')
+      : a2 < price * (1 - 1e-4) ? ' Al precio de hoy ganarías ' + apB(fmt.pct(price / a2 - 1)) + ' sobre ese promedio.' : '');
+    const cashNote = (usd) => (usd > cash + 0.005
+      ? ' <span class="ap-warn">Es más que tu disponible (' + apB(fmt.usd(cash), 1) + ').</span>'
+      : res > 0.004 && usd > free + 0.005 ? ' <span class="ap-warn">Usa parte de los ' + apB(fmt.usd(res), 1) + ' apartados para tus órdenes de compra.</span>' : '');
+
+    // «Si compro US$…»
+    const uTxt = (apState.usd || '').trim();
+    const usd = uTxt ? fmt.parse(uTxt) : NaN;
+    let ru;
+    let ruMuted = false;
+    if (!uTxt) { ru = 'Escribe cuánto comprarías y te digo en cuánto queda tu promedio.'; ruMuted = true; }
+    else if (!isNum(usd) || usd < 0) ru = 'Escribe un monto válido (por ejemplo 500 o 300+200).';
+    else if (!L) { ru = 'Esperando el precio de ' + esc(sym) + '…'; ruMuted = true; }
+    else {
+      const a2 = calc.avgAfterBuy(pos, price, usd);
+      ru = 'Recibes ≈ ' + apB(fmt.qty(usd / price) + ' ' + sym, 1) + ' y tu promedio queda en ' + apB(fmt.price(a2), 1) +
+        ' <span class="' + D(-(a2 / avg - 1)) + '">(' + esc(fmt.pct(a2 / avg - 1)) + ')</span>.' + after(a2) + cashNote(usd);
+    }
+    apPut(E.rusd, ru);
+    E.rusd.classList.toggle('muted', ruMuted);
+
+    // «Quiero que mi promedio quede en…»
+    const tTxt = (apState.tgt || '').trim();
+    const tgt = tTxt ? fmt.parse(tTxt) : NaN;
+    const tIn = $('#ap-tgt');
+    const ph = ladder ? 'Ej. ' + fmt.plain(Math.round(L.steps[1].avg), 0) : 'Ej. 70000';
+    if (tIn && tIn.placeholder !== ph) tIn.placeholder = ph;
+    let rt;
+    let rtMuted = false;
+    if (!tTxt) { rt = 'Escribe el promedio que quieres y te digo cuánto comprar.'; rtMuted = true; }
+    else if (!isNum(tgt) || tgt <= 0) rt = 'Escribe un precio válido (por ejemplo 70000).';
+    else if (!L) { rt = 'Esperando el precio de ' + esc(sym) + '…'; rtMuted = true; }
+    else {
+      const T = fmt.price(tgt);
+      const x = calc.buyForAvg(pos, price, tgt);
+      const last = L.steps[L.steps.length - 1];
+      const nearPrice = Math.abs(tgt / price - 1) < 0.002;
+      if (x.why === 'same' || T === A) rt = 'Ese ya es tu promedio: no tienes que comprar nada.'; // T === A: escribiste el promedio tal como se ve (redondeado)
+      else if (nearPrice || (x.why === 'never' && mode === 'even')) {
+        rt = 'Igualar el precio de hoy (' + apB(P) + ') no se puede: haría falta comprar una cantidad infinita.' +
+          (ladder ? ' Lo más cerca de la tabla: comprando ' + apB(fmt.usd(last.usd), 1) + ' quedaría en ' + apB(fmt.price(last.avg), 1) + '.' : '');
+      } else if (x.why === 'never') {
+        rt = mode === 'loss'
+          ? 'Comprando a ' + apB(P) + ' tu promedio nunca baja de ' + apB(P) + '. Para dejarlo en ' + apB(T) + ' tendrías que comprar más barato que eso (por ejemplo, con una orden de compra).'
+          : 'Comprando a ' + apB(P) + ' tu promedio nunca pasa de ' + apB(P) + '.';
+      } else if (x.why === 'away') {
+        rt = mode === 'loss'
+          ? 'Tu promedio ya es ' + apB(A, 1) + ': comprando a ' + apB(P) + ' solo puede bajar, nunca subir a ' + apB(T) + '.'
+          : 'Tu promedio es ' + apB(A, 1) + ': comprando a ' + apB(P) + ' solo puede subir. Para dejarlo en ' + apB(T) + ' tendrías que comprar más barato que eso.';
+      } else if (isNum(x.usd)) {
+        rt = 'Compra ' + apB(fmt.usd(x.usd), 1) + ' (≈ ' + apB(fmt.qty(x.qty) + ' ' + sym, 1) + ') a ' + apB(P) + ' y tu promedio queda en ' + apB(T) + '.' + after(tgt) + cashNote(x.usd);
+      } else { rt = '—'; }
+    }
+    apPut(E.rtgt, rt);
+    E.rtgt.classList.toggle('muted', rtMuted);
   }
 
   /* ---------- Mínimos y máximos ---------- */
@@ -2695,6 +2888,29 @@
   });
 
   $('#pos-q').addEventListener('input', (e) => { posQuery = e.target.value; renderPositions(); paintLive(); });
+
+  // Recuadro «¿Cuánto comprar para bajar tu promedio?»
+  $('#sec-avg').addEventListener('input', (e) => {
+    if (e.target.id === 'ap-usd') apState.usd = e.target.value;
+    else if (e.target.id === 'ap-tgt') apState.tgt = e.target.value;
+    else return;
+    paintAvgPlan();
+  });
+  $('#sec-avg').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-apsym]');
+    if (c) {
+      if (c.dataset.apsym !== apState.sym) { apState.sym = c.dataset.apsym; apState.usd = ''; apState.tgt = ''; renderAvgPlan(); paintAvgPlan(); }
+      return;
+    }
+    const f = e.target.closest('[data-apfill]');
+    if (f) {
+      const inp = $('#ap-usd');
+      inp.value = fmt.plain(parseFloat(f.dataset.apfill), 2);
+      inp.classList.remove('bad');
+      apState.usd = inp.value;
+      paintAvgPlan();
+    }
+  });
 
   /* ---------------- Inicio ---------------- */
   let trackedKey = '';

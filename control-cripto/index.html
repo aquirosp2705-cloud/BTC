@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cripto">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/styles.css?v=18">
+<link rel="stylesheet" href="css/styles.css?v=19">
 <script>
   (function () {
     try {
@@ -88,6 +88,16 @@
       <button class="btn primary" id="btn-buy" type="button"></button>
     </div>
     <div id="pos-body"></div>
+  </section>
+
+  <section class="card" id="sec-avg" aria-labelledby="avg-title" hidden>
+    <div class="card-h">
+      <h2 id="avg-title">¿Cuánto comprar para bajar tu promedio?</h2>
+      <span class="sub" id="avg-sub">Comprando al precio de hoy</span>
+      <span class="grow"></span>
+      <div class="seg" id="avg-coins" role="group" aria-label="Moneda" hidden></div>
+    </div>
+    <div id="avg-body"></div>
   </section>
 
   <section class="card" id="sec-ord" aria-labelledby="ord-title">
@@ -465,7 +475,7 @@
 <div id="toasts" aria-live="polite"></div>
 
 <script src="js/format.js?v=18"></script>
-<script src="js/calc.js?v=18"></script>
+<script src="js/calc.js?v=19"></script>
 <script src="js/study.js?v=18"></script>
 <script src="js/coins.js?v=18"></script>
 <script src="js/store.js?v=18"></script>
@@ -474,6 +484,6 @@
 <script src="js/api.js?v=18"></script>
 <script src="js/charts.js?v=18"></script>
 <script src="js/candles.js?v=18"></script>
-<script src="js/app.js?v=18"></script>
+<script src="js/app.js?v=19"></script>
 </body>
 </html>

@@ -213,3 +213,41 @@ test('promedio proyectado: compras pendientes en orden, sin tocar los datos', ()
   // Sin compras pendientes: nada que mostrar.
   assert.equal(calc.projectBuys(s.positions.BTC, s.orders, 'SOL', 100), null);
 });
+
+test('promediar: cuánto comprar al precio de hoy para acercar el promedio', () => {
+  const pos = { qty: 0.1, invested: 9000 }; // promedio 90,000; hoy 45,000; las monedas valen 4,500
+  // Lo que deja una compra
+  near(calc.avgAfterBuy(pos, 45000, 0), 90000);
+  near(calc.avgAfterBuy(pos, 45000, 4500), 67500); // comprar lo que valen hoy → mitad del camino
+  near(calc.avgAfterBuy(null, 45000, 1000), 45000); // sin posición: el promedio es el precio de compra
+  assert.ok(Number.isNaN(calc.avgAfterBuy(pos, 0, 100)));
+  assert.ok(Number.isNaN(calc.avgAfterBuy(pos, 45000, -1)));
+  // Cuánto comprar para un promedio objetivo
+  const r = calc.buyForAvg(pos, 45000, 60000);
+  near(r.usd, 9000);
+  near(r.qty, 0.2);
+  near(calc.avgAfterBuy(pos, 45000, r.usd), 60000, 1e-6);
+  assert.equal(calc.buyForAvg(pos, 45000, 90000).why, 'same');
+  assert.equal(calc.buyForAvg(pos, 45000, 90000).usd, 0);
+  assert.equal(calc.buyForAvg(pos, 45000, 95000).why, 'away'); // comprar a 45,000 nunca sube el promedio
+  assert.equal(calc.buyForAvg(pos, 45000, 45000).why, 'never'); // igualar el precio de hoy: ningún monto alcanza
+  assert.equal(calc.buyForAvg(pos, 45000, 40000).why, 'never');
+  assert.equal(calc.buyForAvg(null, 45000, 60000).why, 'none');
+  assert.equal(calc.buyForAvg(pos, NaN, 60000).why, 'none');
+  // Ganancia (promedio bajo el precio): comprar lo sube hacia el precio de hoy
+  const g = { qty: 0.1, invested: 3000 }; // promedio 30,000
+  near(calc.buyForAvg(g, 45000, 40000).usd, 9000);
+  assert.equal(calc.buyForAvg(g, 45000, 20000).why, 'away');
+  assert.equal(calc.buyForAvg(g, 45000, 45000).why, 'never');
+  // Tabla de pasos: f ÷ (1 − f) veces lo que valen hoy tus monedas
+  const L = calc.avgLadder(pos, 45000);
+  near(L.value, 4500);
+  near(L.gap, 1); // hoy el precio debe subir 100 % para llegar al promedio
+  assert.deepEqual(L.steps.map((s) => s.f), [0.25, 0.5, 0.75, 0.9, 0.99]);
+  [1500, 4500, 13500, 40500, 445500].forEach((u, i) => near(L.steps[i].usd, u, 1e-6));
+  [78750, 67500, 56250, 49500, 45450].forEach((a, i) => near(L.steps[i].avg, a, 1e-6));
+  [0.75, 0.5, 0.25, 0.1, 0.01].forEach((x, i) => near(L.steps[i].gap, x, 1e-12));
+  L.steps.forEach((s) => near(calc.avgAfterBuy(pos, 45000, s.usd), s.avg, 1e-6));
+  assert.equal(calc.avgLadder(null, 45000), null);
+  assert.equal(calc.avgLadder(pos, 0), null);
+});

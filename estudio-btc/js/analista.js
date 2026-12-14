@@ -57,8 +57,8 @@
     const per = A.rango(todas, o.a, o.b);
     if (!per.length) return null;
     const res = A.resumen(per, todas);
-    const intraOk = A.intradiaPosible('1h', per[0].t, per[per.length - 1].t);
-    const tf = o.tf && o.tf !== 'auto' ? o.tf : A.tfAuto(res.dias, intraOk && !!o.intradiaDisponible);
+    // Con 'auto' se elige entre día, semana y mes: las velas de horas solo se usan si la app ya las bajó (velasTf)
+    const tf = o.tf && o.tf !== 'auto' ? o.tf : A.tfAuto(res.dias, false);
     const usarIntra = A.TF[tf] && A.TF[tf].intradia;
     const velas = usarIntra && o.velasTf ? o.velasTf : A.agrupar(per, usarIntra ? '1d' : tf);
     const tfReal = usarIntra && !o.velasTf ? '1d' : tf;
@@ -129,7 +129,7 @@
   function faseTexto(c) {
     if (!c) return '';
     if (c.dd >= -0.0001) return 'estaba en su máximo histórico';
-    const base = 'estaba ' + b(pctAbs(c.dd)) + ' por debajo de su máximo histórico de entonces (' + F.price(c.ath.v) + ', el ' + fl(c.ath.t) + ')';
+    const base = 'estaba ' + b(pctAbs(c.dd)) + ' por debajo de su máximo histórico de entonces (cierre de ' + F.price(c.ath.v) + ', el ' + fl(c.ath.t) + ')';
     if (c.fase === 'maximos') return base + ': prácticamente en máximos';
     if (c.fase === 'correccion') return base + ': una corrección normal dentro de una tendencia';
     if (c.fase === 'bajista') return base + ': en mercado bajista';

@@ -117,6 +117,20 @@
       return await r.json();
     } finally { clearTimeout(t); }
   }
+  /* Pide de a 1.000 días (el máximo de cada pedido) hasta llegar a hoy, por si el archivo quedó muy atrás.
+     pedir(desde) → velas desde ese día; falla si el primer pedido falla (un pedido siguiente que falle corta ahí). */
+  async function porTandas(pedir, desde) {
+    let todo = [];
+    let t = desde;
+    for (let k = 0; k < 20; k++) {
+      let v;
+      try { v = await pedir(t); } catch (e) { if (k === 0) throw e; break; }
+      todo = todo.concat(v);
+      if (v.length < 1000) break;
+      t = v[v.length - 1].t + DIA;
+    }
+    return todo;
+  }
   /* Completa desde el día siguiente al archivo hasta hoy (la vela de hoy queda marcada «en curso»). */
   async function completarEnVivo() {
     const desde = archivo.hasta + DIA;
@@ -124,14 +138,14 @@
     let fuente = null;
     for (const base of REST) {
       try {
-        v = A.desdeBinance(await traer(base + '/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=1000&startTime=' + desde), Date.now());
+        v = await porTandas(async (t) => A.desdeBinance(await traer(base + '/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=1000&startTime=' + t), Date.now()), desde);
         fuente = 'Binance';
         break;
       } catch (e) { v = null; }
     }
     if (!v) {
       try {
-        v = A.desdeBitstamp(await traer('https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=1000&start=' + Math.floor(desde / 1000)), Date.now(), DIA);
+        v = await porTandas(async (t) => A.desdeBitstamp(await traer('https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=1000&start=' + Math.floor(t / 1000)), Date.now(), DIA), desde);
         fuente = 'Bitstamp';
       } catch (e) { v = null; }
     }
@@ -399,12 +413,14 @@
     const cifra = (x) => (enorme(x) ? F.vecesCorto(1 + x) : F.pctS(x));
     const t = [];
     t.push(k('Cambio en el periodo', flecha(r.cambio) + esc(cifra(r.cambio)), F.price(r.ini) + ' → ' + F.price(r.fin) + (enorme(r.cambio) ? ' (' + F.pctS(r.cambio) + ')' : ''), 'hero'));
-    t.push(k('Precio más alto', esc(F.price(r.max.v)), F.fecha(r.max.t, 'corta')));
-    t.push(k('Precio más bajo', esc(F.price(r.min.v)), F.fecha(r.min.t, 'corta')));
+    /* Precio más alto y más bajo: lo que llegó a tocar dentro del día (máximo y mínimo de la vela), no el cierre. */
+    t.push(k('Precio más alto', esc(F.price(r.max.v)), F.fecha(r.max.t, 'corta') + ' · máximo del día', '', 'El precio más alto que llegó a tocar dentro de un día del periodo (no el cierre)'));
+    t.push(k('Precio más bajo', esc(F.price(r.min.v)), F.fecha(r.min.t, 'corta') + ' · mínimo del día', '', 'El precio más bajo que llegó a tocar dentro de un día del periodo (no el cierre)'));
     t.push(k('Mayor caída', r.caida ? esc(F.pctS(r.caida.pct)) : '—', r.caida ? fechaSegun(r.caida.desde.t, r.dias) + ' → ' + fechaSegun(r.caida.hasta.t, r.dias) : 'no hubo caídas'));
     t.push(k('Mayor subida', r.subida ? esc(cifra(r.subida.pct)) : '—', r.subida ? fechaSegun(r.subida.desde.t, r.dias) + ' → ' + fechaSegun(r.subida.hasta.t, r.dias) : 'no hubo subidas', '', r.subida && enorme(r.subida.pct) ? F.pctS(r.subida.pct) : ''));
-    t.push(k('Volatilidad anual', isNum(r.vol) ? esc(F.pct(r.vol, 0)) : '—', Math.round((100 * r.arriba) / r.n) + '% de los días al alza'));
-    if (h) t.push(k('Hoy', esc(F.price(h.precio)), h.dd > -0.0001 ? 'en su máximo histórico' : F.pctS(h.dd) + ' desde el máximo de ' + F.price(h.ath.v)));
+    t.push(k('Volatilidad anual', isNum(r.vol) ? esc(F.pct(r.vol, 0)) : '—', F.pct(r.arriba / r.n, 0) + ' de los días al alza'));
+    // La distancia al máximo histórico se mide con precios de cierre (el récord de cierre, no el máximo del día)
+    if (h) t.push(k('Hoy', esc(F.price(h.precio)), h.dd > -0.0001 ? 'en su cierre récord' : F.pctS(h.dd) + ' desde el cierre récord de ' + F.price(h.ath.v) + ' (' + F.fecha(h.ath.t, 'corta') + ')', '', 'Comparado con el cierre diario más alto de la historia; el máximo tocado dentro del día fue ' + F.price(h.ath.h) + ' (' + F.fecha(h.ath.ht, 'corta') + ')'));
     $('#kpis').innerHTML = t.join('');
   }
 
@@ -614,7 +630,9 @@
       const n = +fila.dataset.n;
       const x = ivs.find((q) => q.n === n);
       const res = fila.querySelector('[data-res]');
-      fila.querySelectorAll('input[data-k]').forEach((i) => i.setAttribute('aria-invalid', 'false'));
+      // Si la persona dejó un dato mal escrito en esta fila, se mantiene su aviso (la actualización cada 2 minutos no
+      // debe borrarlo mientras lo corrige); el aviso se va cuando el dato queda bien.
+      if (fila.querySelector('input[data-k][aria-invalid="true"]')) return;
       if (!x || !x.sim) { res.innerHTML = '<span class="error">Revisa la fecha de entrada y el monto.</span>'; return; }
       const s = x.sim;
       let t = 'Compró ' + esc(F.btc(x.btc)) + ' a ' + esc(F.price(x.precio)) + '. ';

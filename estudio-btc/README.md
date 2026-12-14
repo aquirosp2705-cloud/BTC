@@ -63,7 +63,7 @@ Abrir `tests/correr.html` en el navegador (con un servidor local, por ejemplo `p
 
 ## Al cambiar archivos
 
-Los archivos se cargan con `?v=5`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v5`), para que los navegadores tomen la versión nueva.
+Los archivos se cargan con `?v=6`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v6`), para que los navegadores tomen la versión nueva.
 
 ## Ver los cambios publicados
 

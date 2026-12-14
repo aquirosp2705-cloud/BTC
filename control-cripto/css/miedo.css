@@ -1,0 +1,32 @@
+/* Recuadro «Índice de miedo y codicia» (js/miedo.js) */
+.fg-card { min-width: 0; }
+.fg-body { padding: 0 18px 16px; }
+.fg-empty { padding: 8px 0 4px; }
+.fg-top { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 14px 22px; align-items: center; }
+.fg-dial { position: relative; color: var(--ink); }
+.fg-gauge { width: 100%; height: auto; display: block; }
+.fg-tick { font-size: 11px; fill: var(--ink-2); }
+.fg-num { display: flex; flex-direction: column; align-items: center; margin-top: -4px; }
+.fg-num b { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
+.fg-num span { font-size: 15px; font-weight: 650; }
+.fg-read { margin: 0 0 12px; line-height: 1.45; }
+.fg-cmps { display: grid; gap: 6px; }
+.fg-cmp { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); font-size: 14px; }
+.fg-cmp-l { color: var(--ink-2); }
+.fg-cmp-v b { font-size: 16px; margin-right: 4px; }
+.fg-hist { margin-top: 14px; }
+.fg-hist-h { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 4px; }
+.fg-spark { width: 100%; height: 70px; display: block; color: var(--ink); }
+.fg-help { margin-top: 12px; font-size: 14px; }
+.fg-help summary { cursor: pointer; color: var(--accent); }
+.fg-help p { margin: 8px 0 0; line-height: 1.45; color: var(--ink-2); }
+@media (max-width: 760px) {
+  .fg-body { padding: 0 14px 14px; }
+  .fg-top { grid-template-columns: minmax(0, 1fr); }
+  .fg-dial { max-width: 260px; margin: 0 auto; width: 100%; }
+}
+@media (max-width: 420px) {
+  .fg-cmp { grid-template-columns: 92px minmax(0, 1fr) auto; font-size: 13px; }
+}
+.fg-estab { margin: 0 0 12px; padding: 8px 10px; border-radius: var(--radius-s); background: var(--accent-soft); line-height: 1.45; font-size: 14px; }
+.fg-key { color: #b8960a; font-weight: 700; letter-spacing: -1px; }

@@ -1,6 +1,6 @@
 # Estudio BTC
 
-App web para estudiar la historia del precio de bitcoin desde el 17 de julio de 2010 (cuando abrió Mt. Gox) hasta hoy, y para analizar **inversionistas que entraron en las fechas que tú eliges**.
+App web para estudiar la historia del precio de bitcoin desde el 17 de julio de 2010 (cuando abrió Mt. Gox) hasta hoy, y para marcar en el gráfico **soportes, resistencias y reglas**.
 
 Dirección (una vez publicada): https://aquirosp2705-cloud.github.io/BTC/estudio-btc/
 
@@ -9,16 +9,13 @@ Es una app aparte: no depende de Control Cripto ni la modifica.
 ## Qué hace
 
 - **Periodo:** eliges desde y hasta, o usas un atajo (todo, entre halvings, último año, 6/3/1 meses, desde el máximo histórico, un año).
-- **Velas:** gráfico de velas de 1 hora, 4 horas, día, semana o mes, con volumen y con la presión compradora (compras agresivas frente a ventas agresivas). Marca los tramos de subida y caída más grandes, las velas extremas, los halvings, la media de 200 semanas y los hechos históricos. Al tocar una vela se ve su detalle y se puede agregar un inversionista que entró ese día o estudiar desde o hasta ahí.
-- **Inversionistas (hasta 5):** para cada uno, fecha de entrada, monto en dólares y, si quieres, una fecha de revisión (vacía = hoy). Muestra cuánto BTC compró, su mejor y peor momento, los días en pérdida, el **resultado** (lo que vale a la fecha de revisión, o hoy, menos lo que puso: en dólares y en %, y debajo cuánto tiene en dólares a esa fecha) y su estado (siempre en ganancia, se recuperó, devolvió la ganancia, en pérdida, nunca estuvo en ganancia). Un gráfico compara cómo se movió la inversión de cada uno.
-- **El analista:** escribe un informe por reglas, a partir de los datos (no usa inteligencia artificial ni inventa causas). Cuenta la historia de cada inversionista, qué habría pasado si vendía por miedo al perder 30% o si vendía al duplicar, los compara entre sí y con los que les vendieron. Además: subidas y caídas más fuertes, compradores agrupados por semana, mes, trimestre o año, días de pánico y de euforia, probabilidad histórica de ganar según el tiempo que se mantiene, caídas de más de 50% y ciclos de halving.
+- **Velas:** gráfico de velas de 1 hora, 4 horas, día, semana o mes, con volumen y con la presión compradora (compras agresivas frente a ventas agresivas). Marca los tramos de subida y caída más grandes, las velas extremas, los halvings, la media de 200 semanas y los hechos históricos. Al tocar una vela se ve su detalle y se puede poner un soporte en su mínimo, una resistencia en su máximo, o estudiar desde o hasta ahí.
+- **Marcar en el gráfico:** tres herramientas; se elige una y se toca el gráfico.
+  - **Soporte** (el piso) y **Resistencia** (el techo): una línea horizontal que se pega sola a la punta de la vela más cercana. Debajo del gráfico dice a qué distancia está del precio de hoy, o si el precio ya la rompió.
+  - **Regla:** se toca el inicio y el final (o se arrastra) y mide el cambio en %, en dólares y en tiempo.
+  - Las marcas se arrastran para ajustarlas, se borran con × (con «Deshacer») y quedan guardadas en ese navegador. Máximo 20.
+- **El analista:** escribe un informe por reglas, a partir de los datos (no usa inteligencia artificial ni inventa causas). Explica: subidas y caídas más fuertes, compradores agrupados por semana, mes, trimestre o año, días de pánico y de euforia, probabilidad histórica de ganar según el tiempo que se mantiene, caídas de más de 50% y ciclos de halving.
 - **Tablas:** cada gráfico tiene su tabla equivalente.
-- **Pestaña «Rentabilidad anual»** (dirección con `#rentabilidad`): toma los mismos inversionistas de la primera pestaña y, para cada uno, reparte su ganancia entre el tiempo que la mantuvo y la compara con haber tenido ese dinero **en el banco al 4% anual con interés compuesto mensual** (la tasa se puede cambiar y se recuerda):
-  - el banco suma al saldo la tasa ÷ 12 (0.333% al 4%) cada mes, el mismo día del mes en que entró el dinero (31 ene → 28 feb → 31 mar); en el mes en curso, los días que van ganan su parte proporcional. 4% mensual equivale a 4.07% efectivo al año;
-  - tiempo mantenido, ganancia total, **por año simple** (total ÷ años) y por mes, **anual compuesta** (TCAC o CAGR = (vale ÷ puso)^(1 ÷ años) − 1, comparada con la tasa efectiva del banco) y **mensual compuesta** (lo mismo con meses, comparada con el 0.333% del banco);
-  - lo que tendría en el banco (puso × (1 + tasa ÷ 12)^meses), los intereses, la diferencia en dólares y en puntos por año, y el **precio de empate** (precio de compra × lo mismo que crece el dinero en el banco);
-  - con menos de un mes no se anualiza; con menos de un año la tasa anual lleva * porque es una proyección (como piden las normas GIPS) y no se restan puntos por año;
-  - un cuadro comparativo (conceptos en filas, inversionistas en columnas), barras de la anual compuesta frente a la línea del banco, un gráfico día a día por inversionista (BTC frente al banco) y el texto del analista, que se puede copiar.
 - Tema claro y oscuro, estilo de números 1,234.56 o 1.234,56, funciona en celular y se puede instalar como app.
 
 Todo es educativo: no es asesoría financiera.
@@ -45,14 +42,14 @@ python -I -X utf8 tools\datos.py
 | Archivo | Qué es |
 |---|---|
 | `index.html` | La pantalla |
-| `css/estudio.css` | Colores y diseño (los colores de sube/baja e inversionistas están validados para daltonismo) |
+| `css/estudio.css` | Colores y diseño (los colores de sube/baja están validados para daltonismo) |
 | `js/formato.js` | Formato de números, fechas y montos |
 | `js/eventos.js` | Halvings y hechos históricos |
-| `js/analisis.js` | Cálculos: velas, tramos, inversionistas, compradores, probabilidades, historia |
+| `js/analisis.js` | Cálculos: velas, tramos, compradores, probabilidades, historia |
 | `js/analista.js` | El texto del analista |
-| `js/rentabilidad.js` | Pestaña «Rentabilidad anual»: ganancia por año simple y compuesta, el banco con interés compuesto mensual, precio de empate y su texto |
+| `js/lineas.js` | Soportes, resistencias y reglas: medidas y distancia al precio de hoy |
 | `js/grafico.js` | Los gráficos (dibujados a mano, sin librerías) |
-| `js/app.js` | Une todo: pestañas, controles, datos en vivo, tablas |
+| `js/app.js` | Une todo: controles, datos en vivo, tablas |
 | `sw.js`, `manifest.webmanifest`, íconos | Instalación como app y uso sin conexión |
 | `tools/datos.py` | Arma `data/btc-diario.json` |
 | `tests/` | Pruebas de los cálculos |
@@ -61,9 +58,13 @@ python -I -X utf8 tools\datos.py
 
 Abrir `tests/correr.html` en el navegador (con un servidor local, por ejemplo `python -m http.server` desde la carpeta `BTC`, y entrar a `/estudio-btc/tests/correr.html`). Si hay Node: `node tests/pruebas.js`.
 
+## Lo que se quitó
+
+En la versión 7 se quitaron los inversionistas y la pestaña «Rentabilidad anual», porque hacían la app muy compleja. El código completo está en el historial de Git, en el commit «Estudio BTC: máximo del día frente a cierre récord y correcciones menores» (versión 6).
+
 ## Al cambiar archivos
 
-Los archivos se cargan con `?v=6`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v6`), para que los navegadores tomen la versión nueva.
+Los archivos se cargan con `?v=7`. Si se cambia alguno, subir el número en `index.html` y en `sw.js` (y el nombre del caché `eb-app-v7`), para que los navegadores tomen la versión nueva.
 
 ## Ver los cambios publicados
 

@@ -1,8 +1,8 @@
 /*
   VOZ     Un analista que explica sin apuro: claro, sobrio, con datos.
   IDEA    El gráfico arriba, el analista al lado escribiendo; todo responde al mismo periodo.
-  COLOR   Igual que Control Cripto: papel claro o azul noche; verde/rojo solo para subir/bajar;
-          los inversionistas usan la paleta categórica validada, en orden fijo.
+  COLOR   Igual que Control Cripto: papel claro o azul noche; verde/rojo para subir/bajar y para el piso
+          (soporte) y el techo (resistencia), que además llevan su nombre escrito.
   LETRA   Sans del sistema; cifras tabulares en tablas.
 */
 :root {
@@ -36,11 +36,6 @@
   --down-soft: rgba(235, 98, 108, .14);
   --warn: #b26a00;
   --track: #dfe6f1;
-  --inv-1: #257de0;
-  --inv-2: #f47230;
-  --inv-3: #00b894;
-  --inv-4: #f2a600;
-  --inv-5: #ee7fac;
   --media-200s: #6a4ce2;
 }
 @media (prefers-color-scheme: dark) {
@@ -65,11 +60,6 @@
     --down-soft: rgba(200, 70, 80, .18);
     --warn: #fbb315;
     --track: #22314f;
-    --inv-1: #338ced;
-    --inv-2: #e76624;
-    --inv-3: #00a888;
-    --inv-4: #d28e05;
-    --inv-5: #e24d8b;
     --media-200s: #9887ef;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .35);
   }
@@ -96,11 +86,6 @@
   --down-soft: rgba(200, 70, 80, .18);
   --warn: #fbb315;
   --track: #22314f;
-  --inv-1: #338ced;
-  --inv-2: #e76624;
-  --inv-3: #00a888;
-  --inv-4: #d28e05;
-  --inv-5: #e24d8b;
   --media-200s: #9887ef;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .35);
 }
@@ -124,8 +109,6 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .tenue { color: var(--ink-3); }
 .oculto { display: none !important; }
 [hidden] { display: none !important; }
-.enlace { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; text-align: left; }
-.enlace:hover { text-decoration-thickness: 2px; }
 
 .pagina { max-width: var(--max); margin: 0 auto; padding: 0 14px 28px; }
 
@@ -204,7 +187,7 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 @media (min-width: 1180px) {
   .rejilla { grid-template-columns: minmax(0, 1fr) 410px; }
   .rejilla > :not(.analista) { grid-column: 1; }
-  .analista { grid-column: 2; grid-row: 1 / span 6; position: sticky; top: 12px; max-height: calc(100vh - 24px); }
+  .analista { grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 12px; max-height: calc(100vh - 24px); }
 }
 
 /* ---------- Cifras del periodo ---------- */
@@ -232,12 +215,25 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .muestra.cuadro { width: 9px; height: 9px; }
 .muestra.tri { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--up); }
 .muestra.tri.abajo { border-bottom: 0; border-top: 9px solid var(--down); }
+.muestra.linea.inclinada { transform: rotate(-32deg); }
+/* Marcas de la persona: soporte, resistencia y regla */
+.dibujo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.dibujo-et { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.dibujo .btn { min-height: 34px; }
+.dibujo .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ayuda-dibujo { margin: 0 0 8px; min-height: 20px; }
+.lineas { display: grid; gap: 6px; margin: 10px 0 4px; }
+.linea-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.linea-item .txt { flex: 1; min-width: 0; color: var(--ink-2); }
+.linea-item .txt b { color: var(--ink); }
+.linea-item button { border: 0; background: transparent; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 18px; color: var(--ink-2); flex: none; }
+.linea-item button:hover { background: var(--panel-3); color: var(--down-t); }
+.lineas-pie { display: flex; justify-content: flex-end; }
 .lienzo { position: relative; width: 100%; }
 .lienzo canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; border-radius: 8px; }
 .lienzo canvas:focus-visible { outline-offset: 0; }
 .alto-l { height: 470px; }
-.alto-m { height: 340px; }
-@media (max-width: 700px) { .alto-l { height: 400px; } .alto-m { height: 300px; } }
+@media (max-width: 700px) { .alto-l { height: 400px; } }
 .tip {
   position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none;
   background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius-s); box-shadow: var(--shadow);
@@ -251,12 +247,7 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .tip .rej span:nth-child(even) { text-align: right; }
 .tip .ev { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tip .bts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.tip .fila-inv { display: flex; align-items: center; gap: 7px; }
-.tip .fila-inv b { margin-left: auto; padding-left: 10px; }
 .tip .cerrar { position: absolute; top: 4px; right: 6px; border: 0; background: transparent; cursor: pointer; font-size: 15px; color: var(--ink-2); padding: 2px 4px; }
-.leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin: 10px 0 6px; }
-.leyenda span { display: inline-flex; align-items: center; gap: 6px; }
-
 /* ---------- Tablas ---------- */
 .tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tabla { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
@@ -269,43 +260,15 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .tabla tr.activa td { background: var(--accent-soft); }
 .tabla .chico { display: block; font-size: 12px; color: var(--ink-3); }
 .tabla .nw { white-space: nowrap; }
-.tabla .chico b.tinta { color: var(--ink); font-weight: 650; }
-/* Tabla de inversionistas (pestaña 1): títulos y estado en dos líneas si hace falta, para que quepa sin desplazarse */
-.tabla.t-inversores th, .tabla.t-inversores td { padding-left: 6px; padding-right: 6px; }
-.tabla.t-inversores th { white-space: normal; vertical-align: bottom; }
-.tabla.t-inversores td.estado { min-width: 92px; }
 .tabla td.calor { color: var(--ink); }
 .dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 22px; }
+.dos > div { min-width: 0; }
 .desplegable { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .desplegable summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--ink-2); min-height: 28px; }
 .desplegable[open] summary { margin-bottom: 8px; }
 .vacio { color: var(--ink-3); font-size: 13.5px; padding: 6px 0; }
 .barra { display: inline-block; height: 8px; border-radius: 4px; background: var(--track); width: 90px; vertical-align: middle; overflow: hidden; margin-right: 8px; }
 .barra i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
-
-/* ---------- Inversionistas ---------- */
-.lista-inv { display: grid; gap: 8px; margin: 12px 0; }
-.inv {
-  display: grid; grid-template-columns: minmax(130px, auto) repeat(3, minmax(120px, 1fr)) auto; gap: 8px 10px; align-items: end;
-  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2);
-}
-.inv-nombre { display: flex; align-items: center; gap: 8px; font-weight: 650; min-height: 36px; }
-.inv-nombre .muestra { width: 12px; height: 12px; border-radius: 50%; }
-.inv .campo input { width: 100%; }
-.inv-res { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); margin-top: -2px; }
-.inv-res b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.inv-res .error { color: var(--down-t); }
-.inv-quitar { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--radius-s); width: 36px; height: 36px; cursor: pointer; font-size: 18px; color: var(--ink-2); }
-.inv-quitar:hover { color: var(--down-t); border-color: var(--down); }
-.inv-acciones { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-@media (max-width: 700px) {
-  .inv { grid-template-columns: 1fr 1fr; }
-  .inv-nombre { grid-column: 1 / 2; grid-row: 1; }
-  .inv-quitar { grid-column: 2 / 3; grid-row: 1; justify-self: end; align-self: center; }
-  .inv .campo.entrada { grid-column: 1 / 2; }
-  .inv .campo.monto { grid-column: 2 / 3; }
-  .inv .campo.hasta { grid-column: 1 / -1; }
-}
 
 /* ---------- Compradores y vendedores ---------- */
 .presion { margin: 10px 0 4px; }
@@ -331,54 +294,15 @@ h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; color: var(--ink); }
 .an-indice { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 16px 0; }
 .an-indice a { font-size: 12px; color: var(--ink-2); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; background: var(--panel-2); }
 .an-indice a:hover { color: var(--ink); border-color: var(--line-2); }
-.an-indice a .muestra { width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
 .an-texto { padding: 6px 18px 20px; overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
 .an-texto section { scroll-margin-top: 8px; }
 .an-texto h3 { font-size: 14.5px; margin: 18px 0 6px; display: flex; align-items: center; gap: 8px; }
-.an-texto h3 .muestra { width: 10px; height: 10px; border-radius: 50%; }
 .an-texto p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.6; }
 .an-texto strong { font-weight: 650; }
 .cursor { display: inline-block; width: 7px; height: 1.05em; background: var(--accent); vertical-align: -2px; margin-left: 1px; animation: parpadeo 1s steps(2) infinite; }
 @keyframes parpadeo { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cursor { animation: none; } }
 @media (max-width: 1179px) { .an-texto { max-height: none; } }
-
-/* ---------- Pestañas ---------- */
-.vistas { display: flex; gap: 2px; margin: 0 0 14px; border-bottom: 1px solid var(--line-2); overflow-x: auto; scrollbar-width: none; }
-.vistas button {
-  border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: transparent; cursor: pointer; white-space: nowrap;
-  padding: 10px 16px 9px; min-height: 44px; font-size: 14.5px; font-weight: 600; color: var(--ink-2); border-radius: 8px 8px 0 0;
-}
-.vistas button:hover { color: var(--ink); background: var(--panel-3); }
-.vistas button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
-
-/* ---------- Rentabilidad anual ---------- */
-.tasa input { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
-.tasa-eq { align-self: center; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.tabla.rent tr.sec .sec-nota { font-weight: 400; color: var(--ink-3); }
-.error-campo { color: var(--down-t); font-size: 13px; margin: 6px 0 0; }
-.notas-pie { display: grid; gap: 3px; font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-/* Cuadro comparativo: conceptos en filas, inversionistas en columnas; la columna de conceptos queda fija al desplazar */
-.tabla.rent th[scope="row"], .tabla.rent thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
-.tabla.rent th[scope="row"] { font-size: 13px; font-weight: 500; color: var(--ink-2); padding: 7px 14px 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.tabla.rent thead th { vertical-align: bottom; padding-bottom: 8px; }
-.tabla.rent thead th.n { min-width: 118px; }
-.tabla.rent .inv-col { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; font-weight: 650; }
-.tabla.rent tr.sec th { padding: 14px 8px 6px; border-bottom: 1px solid var(--line-2); color: var(--ink); font-size: 12.5px; font-weight: 650; background: var(--panel); }
-.tabla.rent tr.sec th > span { position: sticky; left: 8px; }
-.tabla.rent tbody tr:first-child.sec th { padding-top: 8px; }
-.tabla.rent tr.fuerte th[scope="row"] { color: var(--ink); font-weight: 650; }
-.tabla.rent tbody tr:not(.sec):hover > * { background: var(--panel-2); }
-#cvBarras { cursor: default; }
-.muestra.multicolor { width: 24px; height: 3px; border-radius: 2px; }
-.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 12px; margin-top: 4px; }
-.mini { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px 12px; background: var(--panel); min-width: 0; }
-.mini h4 { margin: 0 0 8px; font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-.mini h4 .muestra { width: 10px; height: 10px; border-radius: 50%; }
-.alto-s { height: 210px; }
-.mini .veredicto { font-size: 13px; color: var(--ink-2); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
-.mini .veredicto b { color: var(--ink); }
 
 /* ---------- Pie ---------- */
 .pie { margin-top: 18px; color: var(--ink-2); font-size: 12.5px; display: grid; gap: 6px; }

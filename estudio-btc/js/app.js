@@ -1,29 +1,23 @@
 /* Estudio BTC · la pantalla: carga la historia, la completa en vivo, arma los controles, dibuja y hace escribir al
-   analista. Todo responde al mismo periodo; los inversionistas tienen sus propias fechas. */
+   analista. Todo responde al mismo periodo. Las marcas de la persona (soportes, resistencias y reglas) se guardan. */
 (function () {
   'use strict';
-  const { analisis: A, analista: AN, eventos: E, fmt: F, grafico: GR, rentabilidad: R } = window.EB;
+  const { analisis: A, analista: AN, eventos: E, fmt: F, grafico: GR, lineas: L } = window.EB;
   const DIA = A.DIA;
   const $ = (s) => document.querySelector(s);
   const isNum = (x) => typeof x === 'number' && isFinite(x);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const mayus = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const CLAVE = 'estudio-btc:v1';
-  const MAX_INV = 5;
   const REST = ['https://data-api.binance.vision', 'https://api.binance.com'];
   const INICIO = A.dia('2010-07-17');
   const reducido = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const punteroFino = !!(window.matchMedia && matchMedia('(pointer: fine)').matches);
 
   const POR_DEFECTO = {
-    a: '2010-07-17', b: 'hoy', tf: 'auto', escala: 'auto', umbral: 'auto', estilo: 'en', vista: 'estudio', tasa: 0.04,
-    capas: { tramos: true, marcas: true, hechos: true, m200s: true, m200d: false, inv: true },
-    inv: [
-      { n: 1, entrada: '2017-12-17', monto: 1000, hasta: '' },
-      { n: 2, entrada: '2020-03-12', monto: 1000, hasta: '' },
-      { n: 3, entrada: '2021-11-10', monto: 1000, hasta: '' },
-      { n: 4, entrada: '2025-10-06', monto: 1000, hasta: '' },
-    ],
+    a: '2010-07-17', b: 'hoy', tf: 'auto', escala: 'auto', umbral: 'auto', estilo: 'en',
+    capas: { tramos: true, marcas: true, hechos: true, m200s: true, m200d: false },
+    lineas: [],
   };
 
   let st = cargarEstado();
@@ -47,10 +41,7 @@
     if (!s || typeof s !== 'object') return d;
     const o = Object.assign(d, s);
     o.capas = Object.assign({}, POR_DEFECTO.capas, s.capas || {});
-    if (!Array.isArray(o.inv)) o.inv = JSON.parse(JSON.stringify(POR_DEFECTO.inv));
-    o.inv = o.inv.filter((q) => q && isNum(+q.n) && +q.n >= 1 && +q.n <= MAX_INV).slice(0, MAX_INV);
-    if (!isNum(o.tasa) || o.tasa < 0 || o.tasa > 1) o.tasa = POR_DEFECTO.tasa;
-    if (o.vista !== 'rent') o.vista = 'estudio';
+    o.lineas = L.limpiar(o.lineas);
     return o;
   }
   function guardarEstado() { try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch (e) { /* sin almacenamiento */ } }
@@ -201,7 +192,6 @@
     ['hechos', 'Hechos históricos', '<span class="muestra punto" style="background: var(--ink-2)"></span>'],
     ['m200s', 'Media de 200 semanas', '<span class="muestra linea" style="border-color: var(--media-200s)"></span>'],
     ['m200d', 'Media de 200 días', '<span class="muestra linea punteada" style="border-color: var(--ink-3)"></span>'],
-    ['inv', 'Inversionistas', '<span class="muestra punto" style="background: var(--inv-1)"></span>'],
   ];
 
   function armarControles() {
@@ -228,7 +218,7 @@
     });
     $('#selUmbral').addEventListener('change', (e) => { st.umbral = e.target.value; recalcular(); });
     $('#selEstilo').value = st.estilo;
-    $('#selEstilo').addEventListener('change', (e) => { st.estilo = e.target.value; F.setStyle(st.estilo); recalcular({ silencioso: true }); pintarListaInv(); pintarVivo(!!fuenteVivo); });
+    $('#selEstilo').addEventListener('change', (e) => { st.estilo = e.target.value; F.setStyle(st.estilo); recalcular({ silencioso: true }); pintarVivo(!!fuenteVivo); });
     $('#btnTema').addEventListener('click', () => {
       const actual = document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       const nuevo = actual === 'dark' ? 'light' : 'dark';
@@ -237,14 +227,6 @@
       redibujar();
     });
     if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redibujar);
-    // Inversionistas
-    $('#btnAgregarInv').addEventListener('click', () => agregarInv(periodo().a));
-    $('#atajosInv').addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (b && !b.disabled) agregarInv(+b.dataset.t); });
-    const lista = $('#listaInv');
-    lista.addEventListener('change', (e) => { const i = e.target.closest('input[data-k]'); if (i && i.dataset.k !== 'monto') cambiarInv(i); });
-    let tMonto = 0;
-    lista.addEventListener('input', (e) => { const i = e.target.closest('input[data-k="monto"]'); if (!i) return; clearTimeout(tMonto); tMonto = setTimeout(() => cambiarInv(i), 450); });
-    lista.addEventListener('click', (e) => { const b = e.target.closest('button[data-quitar]'); if (b) quitarInv(+b.dataset.quitar); });
     // Tablas que resaltan en el gráfico
     for (const id of ['#tablaSubidas', '#tablaCaidas', '#tablaVelasSube', '#tablaVelasBaja']) {
       $(id).addEventListener('click', (e) => {
@@ -273,34 +255,11 @@
       if (cont.scrollHeight > cont.clientHeight + 4) cont.scrollTo({ top: sec.offsetTop - cont.offsetTop - 4, behavior: reducido ? 'auto' : 'smooth' });
       else sec.scrollIntoView({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
     });
-    // Pestañas
-    const tabs = $('.vistas');
-    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-vista]'); if (b) ponerVista(b.dataset.vista); });
-    tabs.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      e.preventDefault();
-      const i = VISTAS.indexOf(st.vista);
-      const v = VISTAS[(i + (e.key === 'ArrowRight' ? 1 : -1) + VISTAS.length) % VISTAS.length];
-      ponerVista(v);
-      tabs.querySelector('[data-vista="' + v + '"]').focus();
-    });
-    document.addEventListener('click', (e) => { const b = e.target.closest('[data-ir]'); if (b) { e.preventDefault(); ponerVista(b.dataset.ir); } });
-    window.addEventListener('hashchange', () => { const v = vistaDeHash(); if (v && v !== st.vista) ponerVista(v); });
-    // Rentabilidad: la tasa anual del banco (interés compuesto mensual)
-    const tasa = $('#tasaDep');
-    tasa.value = R.tasaTxt(st.tasa).replace(/\s?%$/, '');
-    pintarTasaEq();
-    let tTasa = 0;
-    tasa.addEventListener('input', () => { clearTimeout(tTasa); tTasa = setTimeout(leerTasa, 450); });
-    tasa.addEventListener('change', () => { clearTimeout(tTasa); leerTasa(); });
-    $('#btnCopiarRent').addEventListener('click', copiarRent);
+    armarDibujo();
     // Redibujar al cambiar el tamaño
     let rz = 0;
     const ro = new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(redibujar); });
     ro.observe($('#cvVelas').parentElement);
-    ro.observe($('#cvInv').parentElement);
-    ro.observe($('#lienzoBarras'));
-    ro.observe($('#minis'));
   }
 
   function pintarSeg() {
@@ -348,7 +307,6 @@
 
   /* ---------- Cálculo y dibujo ---------- */
   let grafVelas = null;
-  let grafInv = null;
 
   function recalcular(op) {
     if (!todas.length) return;
@@ -367,7 +325,7 @@
         if (!velasTf) { pedirIntradia(tf, a, b); notaTf = 'Cargando velas de ' + A.TF[tf].corto + '…'; tf = '1d'; }
       }
     }
-    const nuevo = AN.estudiar(todas, { a, b, tf, velasTf, umbral: st.umbral === 'auto' ? 'auto' : +st.umbral / 100, inversionistas: invParaEstudio() });
+    const nuevo = AN.estudiar(todas, { a, b, tf, velasTf, umbral: st.umbral === 'auto' ? 'auto' : +st.umbral / 100 });
     if (!nuevo) return;
     est = nuevo;
     est.notaTf = notaTf;
@@ -376,19 +334,15 @@
     pintarVelas();
     pintarHechos();
     if ($('#detTablaVelas').open) pintarTablaVelas();
-    pintarInv();
     pintarMovs();
     pintarCoh();
     pintarHist();
     escribirAnalista(!!o.silencioso);
-    pintarRent();
     guardarEstado();
   }
   function redibujar() {
     if (!est) return;
-    if (st.vista === 'rent') { redibujarRent(); return; }
     pintarVelas();
-    pintarInvGrafico();
   }
 
   const cp = (x, d) => '<span class="' + (x > 0.00005 ? 'sube' : x < -0.00005 ? 'baja' : '') + '">' + F.pctS(x, d) + '</span>';
@@ -424,14 +378,6 @@
     $('#kpis').innerHTML = t.join('');
   }
 
-  function marcasInv() {
-    const intradia = A.TF[est.tf] && A.TF[est.tf].intradia;
-    return est.inversionistas.filter((x) => x.sim).map((x) => ({
-      n: x.n,
-      entrada: { t: intradia ? x.sim.a + DIA - 1 : x.sim.a, precio: x.precio },
-      hasta: x.sim.alDia ? null : { t: intradia ? x.sim.b + DIA - 1 : x.sim.b, precio: x.sim.fin.precio },
-    }));
-  }
   function pintarVelas() {
     const v = est.velas;
     const medias = [];
@@ -454,7 +400,7 @@
       tramos,
       marcas: st.capas.marcas ? { subidas: est.ext.subidas.slice(0, 3), caidas: est.ext.caidas.slice(0, 3) } : null,
       maxmin: { max: est.res.max, min: est.res.min },
-      inversionistas: st.capas.inv ? marcasInv() : [],
+      lineas: st.lineas,
       resaltado,
     });
     const partes = [F.num(v.length, 0) + ' velas de ' + nombreTf(est.tf)];
@@ -462,6 +408,7 @@
     partes.push('Toca una vela para ver su detalle' + (punteroFino ? '; arrastra con el mouse sobre el gráfico para estudiar solo ese tramo' : '') + '.');
     if (est.res.aprox) partes.push('Antes de mayo de 2013, apertura y cierre son el promedio del día en Mt. Gox.');
     $('#notaVelas').textContent = partes.join(' · ');
+    pintarLineas();
   }
 
   function tituloVela(x, tf) {
@@ -495,7 +442,6 @@
     if (x.aprox) h += '<div class="tenue">Apertura y cierre aproximados (promedio del día en Mt. Gox).</div>';
     if (x.vivo) h += '<div class="tenue">Vela en curso: todavía se mueve.</div>';
     else if (x.parcial) h += '<div class="tenue">Vela incompleta dentro del periodo.</div>';
-    if (p.inversionista) h += '<div class="ev"><b>Inversionista ' + p.inversionista.n + '</b>: ' + (p.salida ? 'su fecha de revisión.' : 'entró este día.') + '</div>';
     if (p.evento) h += '<div class="ev"><b>' + esc(F.enTexto(p.evento.t)) + '</b> · ' + esc(F.fecha(p.evento.ts, 'corta')) + '<br>' + esc(F.enTexto(p.evento.d)) + '</div>';
     if (p.fijo) {
       const intradia = A.TF[est.tf] && A.TF[est.tf].intradia;
@@ -503,7 +449,8 @@
       const dia1 = intradia ? dia0 : x.ultimo != null ? x.ultimo : x.t;
       const adentro = est.tf !== '1h' && (dia1 > dia0 || (est.tf === '1d' && dia0 >= A.INICIO_BINANCE) || (est.tf === '4h'));
       h += '<div class="bts">' +
-        '<button type="button" class="btn chico primario" data-accion="inv" data-t="' + dia0 + '"' + (st.inv.length >= MAX_INV ? ' disabled title="Ya hay 5 inversionistas"' : '') + '>+ Inversionista que entró aquí</button>' +
+        '<button type="button" class="btn chico" data-accion="soporte" data-p="' + x.l + '">Soporte en su mínimo</button>' +
+        '<button type="button" class="btn chico" data-accion="resistencia" data-p="' + x.h + '">Resistencia en su máximo</button>' +
         (adentro ? '<button type="button" class="btn chico" data-accion="dentro" data-a="' + dia0 + '" data-b="' + dia1 + '">Ver por dentro</button>' : '') +
         '<button type="button" class="btn chico" data-accion="desde" data-t="' + dia0 + '">Estudiar desde aquí</button>' +
         '<button type="button" class="btn chico" data-accion="hasta" data-t="' + dia1 + '">Estudiar hasta aquí</button>' +
@@ -544,167 +491,92 @@
     $('#tablaVelas').innerHTML = h + '</tbody></table>';
   }
 
-  /* ---------- Inversionistas ---------- */
-  function invParaEstudio() {
-    const ult = ultimoDia();
-    const out = [];
-    for (const q of st.inv) {
-      const entrada = A.dia(q.entrada);
-      let hasta = q.hasta ? A.dia(q.hasta) : null;
-      if (isNum(hasta) && hasta >= ult) hasta = null;
-      if (!isNum(entrada) || entrada < INICIO || entrada > ult || !(+q.monto > 0)) continue;
-      if (isNum(hasta) && hasta <= entrada) continue;
-      out.push({ id: q.n, n: q.n, entrada, monto: +q.monto, hasta: isNum(hasta) ? hasta : null });
-    }
-    return out;
+  /* ---------- Marcas de la persona: soporte, resistencia y regla ---------- */
+  const NOMBRE_LINEA = { soporte: 'Soporte', resistencia: 'Resistencia', regla: 'Regla' };
+  const AYUDA = {
+    '': 'Soporte: el piso, donde el precio suele dejar de caer. Resistencia: el techo, donde suele dejar de subir. Regla: mide cuánto cambió entre dos puntos.',
+    soporte: 'Toca en el gráfico el piso donde el precio rebotó. La línea se pega sola a la punta de la vela más cercana.',
+    resistencia: 'Toca en el gráfico el techo donde el precio se frenó. La línea se pega sola a la punta de la vela más cercana.',
+    regla: 'Toca el punto de inicio y después el final (o arrastra de uno a otro).',
+  };
+  let herramienta = null;
+  let borradas = null;
+  function ponerHerramienta(h) {
+    if (h && st.lineas.length >= L.MAX) { avisoDibujo('Ya hay ' + L.MAX + ' marcas: borra alguna para poner otra.'); return; }
+    herramienta = h || null;
+    if (herramienta) soltarVela();
+    grafVelas.herramienta(herramienta);
+    document.querySelectorAll('#dibujo [data-herr]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.herr === herramienta)));
+    avisoDibujo(AYUDA[herramienta || ''] + (herramienta && punteroFino ? ' Esc para cancelar.' : ''));
   }
-  function pintarListaInv() {
-    const cont = $('#listaInv');
-    const ult = F.iso(ultimoDia());
-    cont.innerHTML = st.inv.map((q) =>
-      '<div class="inv" data-n="' + q.n + '">' +
-      '<div class="inv-nombre"><span class="muestra" style="background: var(--inv-' + q.n + ')"></span>Inversionista ' + q.n + '</div>' +
-      '<label class="campo entrada"><span>Entró el</span><input type="date" data-k="entrada" aria-label="Inversionista ' + q.n + ': entró el" min="2010-07-17" max="' + ult + '" value="' + esc(q.entrada || '') + '"></label>' +
-      '<label class="campo monto"><span>Monto en dólares</span><input type="text" inputmode="decimal" autocomplete="off" data-k="monto" aria-label="Inversionista ' + q.n + ': monto en dólares" value="' + esc(F.num(+q.monto, +q.monto % 1 ? 2 : 0)) + '"></label>' +
-      '<label class="campo hasta"><span>Revisar hasta (vacío = hoy)</span><input type="date" data-k="hasta" aria-label="Inversionista ' + q.n + ': revisar hasta (vacío = hoy)" min="2010-07-17" max="' + ult + '" value="' + esc(q.hasta || '') + '"></label>' +
-      '<button type="button" class="inv-quitar" data-quitar="' + q.n + '" aria-label="Quitar al inversionista ' + q.n + '" title="Quitar">×</button>' +
-      '<div class="inv-res" data-res></div></div>').join('') || '<p class="vacio">No hay inversionistas. Agrega uno con el botón o tocando una vela del gráfico.</p>';
-    $('#btnAgregarInv').disabled = st.inv.length >= MAX_INV;
+  function avisoDibujo(txt, deshacer) {
+    $('#ayudaDibujo').textContent = txt;
+    if (!deshacer) { borradas = null; return; }
+    $('#ayudaDibujo').insertAdjacentHTML('beforeend', ' <button type="button" class="btn chico" data-deshacer>Deshacer</button>');
   }
-  function cambiarInv(input) {
-    const fila = input.closest('.inv');
-    const q = st.inv.find((x) => x.n === +fila.dataset.n);
-    if (!q) return;
-    const k = input.dataset.k;
-    const ult = ultimoDia();
-    let ok = true;
-    if (k === 'monto') {
-      const v = F.leerMonto(input.value);
-      ok = isNum(v) && v > 0 && v < 1e12;
-      if (ok) q.monto = Math.round(v * 100) / 100;
-    } else if (k === 'entrada') {
-      const t = A.dia(input.value);
-      ok = isNum(t) && t >= INICIO && t <= ult;
-      if (ok) q.entrada = F.iso(t);
-    } else {
-      const t = input.value ? A.dia(input.value) : null;
-      ok = t == null || (isNum(t) && t > A.dia(q.entrada) && t <= ult);
-      if (ok) q.hasta = t == null ? '' : F.iso(t);
-    }
-    input.setAttribute('aria-invalid', String(!ok));
-    if (!ok) {
-      const res = fila.querySelector('[data-res]');
-      res.innerHTML = '<span class="error">' + esc(k === 'monto' ? 'Escribe un monto mayor que cero, por ejemplo 1000 o 2.500.' : k === 'entrada' ? 'Elige una fecha entre el 17 jul 2010 y hoy.' : 'La fecha de revisión tiene que ser posterior a la entrada (o vacía para revisar hasta hoy).') + '</span>';
-      return;
-    }
-    recalcular();
-  }
-  function agregarInv(t) {
-    if (st.inv.length >= MAX_INV) return;
-    const usados = new Set(st.inv.map((q) => q.n));
-    let n = 1;
-    while (usados.has(n)) n++;
-    const monto = st.inv.length ? st.inv[st.inv.length - 1].monto : 1000;
-    st.inv.push({ n, entrada: F.iso(Math.max(INICIO, Math.min(redondeaDia(t), ultimoDia()))), monto, hasta: '' });
-    st.inv.sort((p, q) => p.n - q.n);
-    st.capas.inv = true;
-    const c = document.querySelector('input[data-capa="inv"]');
-    if (c) c.checked = true;
-    soltarVela();
-    pintarListaInv();
-    recalcular();
-    const fila = document.querySelector('.inv[data-n="' + n + '"]');
-    if (fila) fila.scrollIntoView({ behavior: reducido ? 'auto' : 'smooth', block: 'nearest' });
-  }
-  function quitarInv(n) {
-    st.inv = st.inv.filter((q) => q.n !== n);
-    pintarListaInv();
-    recalcular();
-  }
-  const ESTADOS = { siempreGano: 'Siempre en ganancia', recupero: 'Se recuperó', devolvio: 'Devolvió la ganancia', pierde: 'En pérdida', nuncaGano: 'Nunca estuvo en ganancia', igual: 'Sin cambio' };
-
-  function pintarInv() {
-    const ivs = est.inversionistas;
-    // Resultado bajo cada fila
-    document.querySelectorAll('#listaInv .inv').forEach((fila) => {
-      const n = +fila.dataset.n;
-      const x = ivs.find((q) => q.n === n);
-      const res = fila.querySelector('[data-res]');
-      // Si la persona dejó un dato mal escrito en esta fila, se mantiene su aviso (la actualización cada 2 minutos no
-      // debe borrarlo mientras lo corrige); el aviso se va cuando el dato queda bien.
-      if (fila.querySelector('input[data-k][aria-invalid="true"]')) return;
-      if (!x || !x.sim) { res.innerHTML = '<span class="error">Revisa la fecha de entrada y el monto.</span>'; return; }
-      const s = x.sim;
-      let t = 'Compró ' + esc(F.btc(x.btc)) + ' a ' + esc(F.price(x.precio)) + '. ';
-      if (s.alDia) t += 'Resultado: <b>' + dinero(s.fin.valor - s.fin.inv) + '</b> (' + cp(s.fin.pct) + '); hoy tiene <b>' + esc(F.usd(s.fin.valor)) + '</b>.';
-      else t += 'Resultado al ' + esc(F.fecha(s.b, 'corta')) + ': <b>' + dinero(s.fin.valor - s.fin.inv) + '</b> (' + cp(s.fin.pct) + '); a esa fecha tenía <b>' + esc(F.usd(s.fin.valor)) + '</b>. Si mantenía, hoy tendría <b>' + esc(F.usd(x.hoy.valor)) + '</b> (' + cp(x.hoy.pct) + ').';
-      res.innerHTML = t;
+  function armarDibujo() {
+    $('#dibujo').addEventListener('click', (e) => { const b = e.target.closest('button[data-herr]'); if (b) ponerHerramienta(herramienta === b.dataset.herr ? null : b.dataset.herr); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && herramienta) ponerHerramienta(null); });
+    $('#lineas').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-borrar]');
+      if (!b) return;
+      const antes = st.lineas;
+      const id = b.dataset.borrar;
+      st.lineas = id === 'todas' ? [] : antes.filter((x) => String(x.id) !== id);
+      const n = antes.length - st.lineas.length;
+      avisoDibujo(n === 1 ? 'Borré la marca.' : 'Borré las ' + n + ' marcas.', true);
+      borradas = antes;
+      cambiaronLineas();
     });
-    // Atajos para agregar
-    const ult = ultimoDia();
-    const r = est.res;
-    const ch = est.ctxHoy;
-    const opciones = [
-      ['En el precio más alto del periodo', r.max.t],
-      ['En el precio más bajo del periodo', r.min.t],
-      ['Al inicio del periodo', r.a],
-      ch ? ['En el máximo histórico', ch.ath.t] : null,
-      ['Hace un año', ult - 365 * DIA],
-    ].filter(Boolean);
-    const lleno = st.inv.length >= MAX_INV;
-    $('#atajosInv').innerHTML = opciones.map(([t, ts]) => '<button type="button" class="chip" data-t="' + ts + '"' + (lleno ? ' disabled' : '') + ' title="' + esc('Entra el ' + F.fecha(ts, 'larga')) + '">+ ' + esc(t) + '</button>').join('');
-    $('#btnAgregarInv').disabled = lleno;
-    // Leyenda
-    const val = ivs.filter((x) => x.sim);
-    let ley = val.map((x) => '<span><span class="muestra linea" style="border-color: var(--inv-' + x.n + ')"></span>Inversionista ' + x.n + ' · entró el ' + esc(F.fecha(x.sim.a, 'corta')) + '</span>').join('');
-    if (val.some((x) => !x.sim.alDia)) ley += '<span><span class="muestra cuadro" style="background: var(--ink-2)"></span>Fecha de revisión</span><span><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>Si mantenía hasta hoy</span>';
-    $('#leyendaInv').innerHTML = ley;
-    pintarInvGrafico();
-    pintarTablaInv(val);
+    $('#ayudaDibujo').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-deshacer]') || !borradas) return;
+      st.lineas = borradas;
+      ponerHerramienta(null);
+      cambiaronLineas();
+    });
+    avisoDibujo(AYUDA['']);
   }
-  function pintarInvGrafico() {
-    if (!est) return;
-    const series = est.inversionistas.filter((x) => x.sim).map((x) => ({
-      n: x.n,
-      nombre: 'Inversionista ' + x.n,
-      puntos: x.sim.serie.map((s) => ({ t: s.t, m: s.valor / s.inv, valor: s.valor, pct: s.pct, tras: s.tras })),
-    }));
-    grafInv.dibujar({ series });
+  function cambiaronLineas() { guardarEstado(); pintarVelas(); }
+  function agregarLinea(l) {
+    if (st.lineas.length >= L.MAX) { ponerHerramienta(null); avisoDibujo('Ya hay ' + L.MAX + ' marcas: borra alguna para poner otra.'); return; }
+    st.lineas = L.limpiar(st.lineas.concat([l]));
+    ponerHerramienta(null);
+    avisoDibujo('Listo: ' + NOMBRE_LINEA[l.tipo].toLowerCase() + (l.tipo === 'regla' ? ' puesta. Arrastra una de sus puntas para ajustarla.' : ' en ' + F.price(l.p) + '. Arrastra la línea para moverla.'));
+    cambiaronLineas();
   }
-  function tipInv(p) {
-    const tip = $('#tipInv');
-    if (!p || !p.valores.length) { tip.hidden = true; return; }
-    let h = '<div class="t1">' + esc(mayus(F.fecha(p.t, 'diaSemana'))) + '</div>';
-    for (const v of p.valores) {
-      h += '<div class="fila-inv"><span class="muestra punto" style="background: var(--inv-' + v.n + ')"></span>' + esc(v.nombre) + (v.p.tras ? ' <span class="tenue">(si mantenía)</span>' : '') + '<b>' + esc(F.usd(v.p.valor)) + ' · ' + cp(v.p.pct) + '</b></div>';
-    }
-    tip.innerHTML = h;
-    ponerTip(tip, p.x, 40, p.W, p.H);
+  /* En velas de semana o mes, la punta de la vela corresponde a un día concreto: se busca ese día. */
+  function puntoReal(q) {
+    let t = q.t;
+    if (q.pegado && q.vela.ultimo != null) for (const x of A.rango(todas, q.vela.t, q.vela.ultimo)) if (x[q.pegado] === q.p) { t = x.t; break; }
+    return { t, p: q.p };
   }
-  // Celda de resultado: la ganancia o pérdida en dólares (lo que vale a la fecha menos lo que puso); debajo, el % y
-  // cuánto tiene (o tenía) en dólares a esa fecha. «hoy» va en la misma línea; una fecha de revisión, en una línea aparte.
-  const resultadoCelda = (valor, puso, pct, verbo, cuando) =>
-    '<b>' + dinero(valor - puso) + '</b><span class="chico">' + cp(pct) + '</span>' +
-    '<span class="chico">' + verbo + ' <b class="tinta">' + esc(F.usd(valor)) + '</b>' + (cuando === 'hoy' ? ' hoy' : '') + '</span>' +
-    (cuando && cuando !== 'hoy' ? '<span class="chico">' + esc(cuando) + '</span>' : '');
-  function pintarTablaInv(val) {
-    if (!val.length) { $('#tablaInv').innerHTML = ''; return; }
-    const conCorte = val.some((x) => !x.sim.alDia);
-    let h = '<table class="tabla t-inversores"><thead><tr><th>Inversionista</th><th>Entró</th><th class="n">Precio</th><th class="n">Puso</th><th class="n">Compró</th><th class="n">Mejor momento</th><th class="n">Peor momento</th><th class="n">Días en pérdida</th><th class="n" title="Lo que vale a la fecha de revisión (o hoy) menos lo que puso">Resultado</th>' + (conCorte ? '<th class="n" title="Lo que valdría hoy si no hubiera vendido, menos lo que puso">Si mantenía hasta hoy</th>' : '') + '<th>Estado</th></tr></thead><tbody>';
-    for (const x of val) {
-      const s = x.sim;
-      h += '<tr><td class="nw"><span class="muestra punto" style="background: var(--inv-' + x.n + '); margin-right: 6px"></span>' + x.n + '</td>' +
-        '<td class="nw">' + esc(F.fecha(s.a, 'corta')) + (s.alDia ? '' : '<span class="chico">revisado al</span><span class="chico">' + esc(F.fecha(s.b, 'corta')) + '</span>') + '</td>' +
-        '<td class="n">' + esc(F.price(x.precio)) + '</td><td class="n">' + esc(F.usd(x.inv.monto)) + '</td><td class="n">' + esc(F.btc(x.btc)) + '</td>' +
-        (s.mejor.pct > 0.0005 ? '<td class="n">' + cp(s.mejor.pct) + '<span class="chico">' + esc(F.fecha(s.mejor.t, 'corta')) + '</span></td>' : '<td class="n">—<span class="chico">nunca ganó</span></td>') +
-        (s.peor.pct < -0.0005 ? '<td class="n">' + cp(s.peor.pct) + '<span class="chico">' + esc(F.fecha(s.peor.t, 'corta')) + '</span></td>' : '<td class="n">—<span class="chico">nunca perdió</span></td>') +
-        '<td class="n">' + F.num(s.diasPerdida, 0) + '<span class="chico">de ' + F.num(s.dias, 0) + '</span></td>' +
-        // Resultado = lo que vale a la fecha de revisión (o hoy) menos lo que puso; debajo, el % y cuánto tiene a esa fecha
-        '<td class="n">' + resultadoCelda(s.fin.valor, s.fin.inv, s.fin.pct, s.alDia ? 'tiene' : 'tenía', s.alDia ? 'hoy' : 'al ' + F.fecha(s.b, 'corta')) + '</td>' +
-        (conCorte ? '<td class="n">' + (s.alDia ? '—' : resultadoCelda(x.hoy.valor, s.fin.inv, x.hoy.pct, 'tendría', '')) + '</td>' : '') +
-        '<td class="estado">' + esc(ESTADOS[x.estado] || '') + '</td></tr>';
-    }
-    $('#tablaInv').innerHTML = h + '</tbody></table>';
+  const ponerLinea = (tipo, q, q2) => agregarLinea(tipo === 'regla' ? { tipo, a: puntoReal(q), b: puntoReal(q2) } : { tipo, p: q.p });
+  function moverLinea(id, parte, q) {
+    st.lineas = st.lineas.map((l) => (l.id !== id ? l : Object.assign({}, l, parte === 'p' ? { p: q.p } : { [parte]: puntoReal(q) })));
+    cambiaronLineas();
+  }
+  const difTxt = (x) => (x < 0 ? '−' : '+') + F.price(Math.abs(x));
+  function reglaTxt(a, b) { const m = L.medir(a, b); return F.pctS(m.cambio) + ' · ' + difTxt(m.dif) + ' · ' + (m.dias ? F.duracion(m.dias) : 'mismo día'); }
+  function pintarLineas() {
+    const caja = $('#lineas');
+    caja.hidden = !st.lineas.length;
+    const hoy = todas[todas.length - 1].c;
+    const color = { soporte: 'var(--up-t)', resistencia: 'var(--down-t)', regla: 'var(--accent)' };
+    const orden = st.lineas.filter((l) => l.tipo !== 'regla').sort((p, q) => q.p - p.p).concat(st.lineas.filter((l) => l.tipo === 'regla'));
+    const detalle = (l) => {
+      if (l.tipo === 'regla') {
+        const m = L.medir(l.a, l.b);
+        return '<b>Regla: ' + esc(reglaTxt(l.a, l.b)) + '</b> · del ' + esc(F.fecha(m.desde.t, 'corta')) + ' (' + esc(F.price(m.desde.p)) + ') al ' + esc(F.fecha(m.hasta.t, 'corta')) + ' (' + esc(F.price(m.hasta.p)) + ')';
+      }
+      const e = L.estado(l, hoy);
+      const d = esc(F.pct(e.dist));
+      const s = l.tipo === 'soporte';
+      return '<b>' + NOMBRE_LINEA[l.tipo] + ' en ' + esc(F.price(l.p)) + '</b> · ' + (e.roto
+        ? (s ? 'roto: el precio de hoy está ' + d + ' por debajo' : 'superada: el precio de hoy está ' + d + ' por encima')
+        : 'está ' + d + (s ? ' por debajo' : ' por encima') + ' del precio de hoy');
+    };
+    caja.innerHTML = orden.map((l) => '<div class="linea-item"><span class="muestra linea" style="border-color: ' + color[l.tipo] + '"></span><span class="txt">' + detalle(l) + '</span><button type="button" data-borrar="' + l.id + '" aria-label="Borrar esta marca" title="Borrar">×</button></div>').join('') +
+      (st.lineas.length > 1 ? '<div class="lineas-pie"><button type="button" class="btn chico" data-borrar="todas">Borrar todas</button></div>' : '');
   }
 
   /* ---------- Subidas y caídas ---------- */
@@ -777,8 +649,8 @@
         '<td class="n">' + (c.compra != null ? esc(F.pct(c.compra)) : '—') + '</td></tr>';
     }
     $('#tablaCoh').innerHTML = cs.length ? h + '</tbody></table>' : '<p class="vacio">El periodo es muy corto para agrupar compradores.</p>';
-    const lista = (xs, titulo, vacio) => '<div><h3>' + esc(titulo) + '</h3>' + (xs.length ? '<table class="tabla"><thead><tr><th>Día</th><th class="n">Cambio</th><th class="n">Volumen vs. normal</th><th class="n">Compras agresivas</th></tr></thead><tbody>' +
-      xs.map((x) => '<tr><td class="nw">' + esc(F.fecha(x.t, 'corta')) + '</td><td class="n">' + cp(x.cambio) + '</td><td class="n">' + esc(F.veces(x.ratio)) + '</td><td class="n">' + (x.presion != null ? esc(F.pct(x.presion)) : '—') + '</td></tr>').join('') + '</tbody></table>' : '<p class="vacio">' + esc(vacio) + '</p>') + '</div>';
+    const lista = (xs, titulo, vacio) => '<div><h3>' + esc(titulo) + '</h3>' + (xs.length ? '<div class="tabla-scroll"><table class="tabla"><thead><tr><th>Día</th><th class="n">Cambio</th><th class="n">Volumen vs. normal</th><th class="n">Compras agresivas</th></tr></thead><tbody>' +
+      xs.map((x) => '<tr><td class="nw">' + esc(F.fecha(x.t, 'corta')) + '</td><td class="n">' + cp(x.cambio) + '</td><td class="n">' + esc(F.veces(x.ratio)) + '</td><td class="n">' + (x.presion != null ? esc(F.pct(x.presion)) : '—') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="vacio">' + esc(vacio) + '</p>') + '</div>';
     $('#picos').innerHTML = lista(est.picos.capitulacion, 'Días de pánico vendedor', 'No hubo días de caída fuerte con volumen fuera de lo normal.') + lista(est.picos.euforia, 'Días de euforia compradora', 'No hubo días de subida fuerte con volumen fuera de lo normal.');
   }
 
@@ -839,12 +711,12 @@
     }
     return h;
   }
-  const ETIQ_SEC = { periodo: 'El periodo', movimientos: 'Subidas y caídas', inversionistas: 'Inversionistas', comparacion: 'Comparación', compradores: 'Compradores y vendedores', historia: 'Historia', cierre: 'Cierre' };
+  const ETIQ_SEC = { periodo: 'El periodo', movimientos: 'Subidas y caídas', compradores: 'Compradores y vendedores', historia: 'Historia', cierre: 'Cierre' };
   function pintarIndice(secs) {
-    $('#anIndice').innerHTML = secs.map((s) => '<a href="#an-' + esc(s.id) + '" data-sec="' + esc(s.id) + '">' + (s.n ? '<span class="muestra" style="background: var(--inv-' + s.n + ')"></span>Inv. ' + s.n : esc(ETIQ_SEC[s.id] || s.titulo)) + '</a>').join('');
+    $('#anIndice').innerHTML = secs.map((s) => '<a href="#an-' + esc(s.id) + '" data-sec="' + esc(s.id) + '">' + esc(ETIQ_SEC[s.id] || s.titulo) + '</a>').join('');
   }
   function estadoAn(x) {
-    $('#anEstado').textContent = x === 'escribiendo' ? 'Escribiendo el análisis…' : 'Del ' + F.fecha(est.res.a, 'corta') + ' al ' + F.fecha(est.res.b, 'corta') + (est.inversionistas.some((q) => q.sim) ? ' · ' + est.inversionistas.filter((q) => q.sim).length + ' inversionistas' : '');
+    $('#anEstado').textContent = x === 'escribiendo' ? 'Escribiendo el análisis…' : 'Del ' + F.fecha(est.res.a, 'corta') + ' al ' + F.fecha(est.res.b, 'corta');
     $('#btnTodo').disabled = x !== 'escribiendo';
   }
   function detenerEscritura() {
@@ -869,7 +741,7 @@
       const sec = document.createElement('section');
       sec.id = 'an-' + s.id;
       const h = document.createElement('h3');
-      h.innerHTML = (s.n ? '<span class="muestra" style="background: var(--inv-' + s.n + ')"></span>' : '') + esc(s.titulo);
+      h.textContent = s.titulo;
       sec.appendChild(h);
       for (const p of s.parrafos) {
         const el = document.createElement('p');
@@ -939,222 +811,6 @@
     copiarTexto('ESTUDIO BTC · del ' + F.fecha(est.res.a, 'larga') + ' al ' + F.fecha(est.res.b, 'larga') + '\n\n' + textoPlano, $('#btnCopiar'));
   }
 
-  /* ---------- Pestañas ---------- */
-  const VISTAS = ['estudio', 'rent'];
-  const vistaDeHash = () => (location.hash === '#rentabilidad' ? 'rent' : location.hash === '#estudio' ? 'estudio' : null);
-  function ponerVista(v, op) {
-    if (VISTAS.indexOf(v) < 0) v = 'estudio';
-    const cambio = st.vista !== v;
-    st.vista = v;
-    for (const k of VISTAS) {
-      const on = k === v;
-      $(k === 'rent' ? '#vistaRent' : '#vistaEstudio').hidden = !on;
-      const tab = $('.vistas [data-vista="' + k + '"]');
-      tab.setAttribute('aria-selected', String(on));
-      tab.tabIndex = on ? 0 : -1;
-    }
-    const hash = v === 'rent' ? '#rentabilidad' : '';
-    if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-    guardarEstado();
-    if (v === 'rent') pintarRent(); else redibujar();
-    if (cambio && !(op && op.sinScroll)) window.scrollTo(0, 0);
-  }
-
-  /* ---------- Pestaña «Rentabilidad anual» ---------- */
-  let grafBarras = null;
-  let minis = [];
-  let filasRent = [];
-  let secsRent = [];
-  const tasaTxt = () => R.tasaTxt(st.tasa);
-  const mesTxt = () => R.mesTxt(st.tasa);
-  const efTxt = () => R.efTxt(st.tasa);
-  // Junto al campo de la tasa: a cuánto equivale al mes y al año
-  function pintarTasaEq() { $('#tasaEq').textContent = '= ' + mesTxt() + ' cada mes, que equivale a ' + efTxt() + ' efectivo al año'; }
-  const unirN = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1]);
-  const dinero = (x) => '<span class="' + (x > 0.005 ? 'sube' : x < -0.005 ? 'baja' : '') + '">' + esc(F.usd(x, { sign: true })) + '</span>';
-  const FMT_INV = { fmtPct: (x) => F.pctS(x, Math.abs(x) >= 10 ? 0 : undefined), fmtMult: (m) => (m >= 10 ? '×' + F.num(m, 0) : F.pctS(m - 1, 0)) };
-
-  function leerTasa() {
-    const el = $('#tasaDep');
-    const v = F.leerMonto(el.value.replace(/%/g, ''));
-    const ok = isNum(v) && v >= 0 && v <= 100;
-    el.setAttribute('aria-invalid', String(!ok));
-    $('#tasaError').hidden = ok;
-    if (!ok) return;
-    st.tasa = Math.round(v * 100) / 10000;
-    pintarTasaEq();
-    guardarEstado();
-    pintarRent();
-  }
-
-  function pintarRent() {
-    if (st.vista !== 'rent') return;
-    const secciones = ['#rentKpis', '#secRentTabla', '#secRentBarras', '#secRentDia', '#anRent'];
-    const mostrar = (si, msg) => {
-      for (const id of secciones) $(id).hidden = !si;
-      $('#rentVacio').hidden = si;
-      if (!si) $('#rentVacioTxt').innerHTML = msg;
-    };
-    if (!est) { mostrar(false, 'Cargando los precios…'); return; }
-    filasRent = est.inversionistas.filter((x) => x.sim).map((x) => R.calcular(x, st.tasa)).filter(Boolean);
-    if (!filasRent.length) {
-      minis = [];
-      mostrar(false, 'No hay inversionistas para comparar. Agrégalos en la pestaña <button type="button" class="enlace" data-ir="estudio">Estudio del precio</button>.');
-      return;
-    }
-    mostrar(true);
-    const malos = st.inv.filter((q) => !filasRent.some((f) => f.n === q.n)).map((q) => q.n);
-    pintarRentKpis();
-    pintarRentTabla(malos);
-    pintarRentBarras();
-    pintarRentMinis();
-    pintarRentTexto();
-  }
-  function redibujarRent() {
-    if (!filasRent.length) return;
-    if (grafBarras) grafBarras.dibujar();
-    for (const m of minis) m.g.dibujar();
-  }
-
-  function pintarRentKpis() {
-    const r = R.resumen(filasRent);
-    const T = tasaTxt();
-    const varios = r.n > 1;
-    const k = (et, v, s) => '<div class="kpi"><div class="et">' + esc(et) + '</div><div class="v' + (v.replace(/<[^>]+>/g, '').length > 10 ? ' largo' : '') + '">' + v + '</div><div class="s">' + s + '</div></div>';
-    const gan = r.ganan.slice().sort((p, q) => p.n - q.n).map((f) => f.n);
-    $('#rentKpis').innerHTML = [
-      k(varios ? 'Le ganaron al banco al ' + T : 'Frente al banco al ' + T, varios ? esc(F.num(gan.length, 0) + ' de ' + F.num(r.n, 0)) : esc(gan.length ? 'Le ganó' : r.pierden.length ? 'Quedó abajo' : 'Empató'), esc(varios ? (gan.length ? (gan.length === 1 ? 'El inversionista ' : 'Los inversionistas ') + unirN(gan) : 'Ninguno le ganó') : 'Inversionista ' + filasRent[0].n)),
-      k(varios ? 'Todos juntos, en BTC' : 'En BTC', esc(F.usd(r.vale)), (varios ? 'Pusieron ' : 'Puso ') + esc(F.usd(r.puso)) + ' (' + cp(r.vale / r.puso - 1) + ')'),
-      k(varios ? 'Todos juntos, en el banco' : 'En el banco', esc(F.usd(r.dep)), 'BTC ' + dinero(r.dif) + ' frente al banco'),
-    ].join('');
-  }
-
-  // Cuánto puede bajar BTC (si le gana al banco) o cuánto tiene que subir (si está abajo) para empatar
-  function margenEmpate(f) {
-    if (f.precioFin >= f.empate) return (f.alDia ? 'puede bajar ' : 'podía bajar ') + F.pct(1 - f.empate / f.precioFin);
-    return (f.alDia ? 'debe subir ' : 'debía subir ') + F.pct(f.empate / f.precioFin - 1);
-  }
-  /* Cuadro comparativo: los conceptos en filas y los inversionistas en columnas (son 5 como máximo, así que siempre
-     cabe), en el orden del pedido: la ganancia, la ganancia repartida en el tiempo y la comparación con el banco. */
-  function pintarRentTabla(malos) {
-    const T = tasaTxt();
-    const TM = mesTxt();
-    const TE = efTxt();
-    const fs = filasRent;
-    const anual = (f) => f.compuesta != null;
-    const sub = (t) => '<span class="chico">' + t + '</span>';
-    const color = (x, t) => '<span class="' + (x > 0.00005 ? 'sube' : x < -0.00005 ? 'baja' : '') + '">' + t + '</span>';
-    const FILAS = [
-      { sec: 'Su inversión en BTC' },
-      { et: 'Mantuvo', tit: 'Tiempo entre la compra y la fecha de revisión (o hoy)', v: (f) => esc(F.duracion(f.dias)) + sub(esc(F.num(f.anios, f.anios < 10 ? 2 : 1)) + ' años') },
-      { et: 'Precio de compra', v: (f) => esc(F.price(f.precio)) },
-      { et: 'Puso', v: (f) => esc(F.usd(f.monto)) },
-      { et: 'Vale en BTC', tit: 'Lo que vale su BTC a la fecha de revisión (o hoy)', v: (f) => '<b>' + esc(F.usd(f.valor)) + '</b>' },
-      { et: 'Ganancia total', v: (f) => cp(f.total) + sub(esc(F.usd(f.ganancia, { sign: true }))) },
-      { sec: 'Ganancia repartida en el tiempo que la mantuvo' },
-      { et: 'Por año (simple)', tit: 'Ganancia total dividida entre los años que la mantuvo', v: (f) => (anual(f) ? cp(f.simple) : '—' + sub(f.dias === 0 ? 'entró hoy' : 'menos de un mes')) },
-      { et: 'Por mes (simple)', tit: 'Ganancia total dividida entre los meses que la mantuvo', v: (f) => (anual(f) ? cp(f.mensual) : '—') },
-      { et: 'Anual compuesta', tit: 'La tasa fija que, reinvirtiendo cada año, lleva de lo que puso a lo que tiene (TCAC o CAGR). Se compara con la tasa efectiva del banco (' + TE + ')', fuerte: true, v: (f) => (anual(f) ? '<b>' + cp(f.compuesta) + (f.menosDeUnAnio ? '*' : '') + '</b>' + sub('banco: ' + esc(TE)) : '—') },
-      { et: 'Mensual compuesta', tit: 'La tasa que, sumada al saldo cada mes como hace el banco, lleva de lo que puso a lo que tiene. El banco suma ' + TM + ' al mes', v: (f) => (f.mensualComp != null ? cp(f.mensualComp) + sub('banco: ' + esc(TM)) : '—') },
-      { sec: 'Frente al banco al ' + T + ' anual con interés compuesto mensual', nota: TM + ' cada mes = ' + TE + ' efectivo al año' },
-      { et: 'En el banco tendría', tit: 'Lo que tendría si el mismo dinero hubiera estado en el banco, con los intereses sumados al saldo cada mes', v: (f) => esc(F.usd(f.valorDep)) },
-      { et: 'Intereses del banco', v: (f) => esc(F.usd(f.ganDep, { sign: true })) },
-      { et: 'BTC frente al banco', tit: 'Lo que vale en BTC menos lo que tendría en el banco', fuerte: true, v: (f) => '<b>' + dinero(f.dif) + '</b>' + sub(f.gana ? 'le ganó' : f.pierde ? 'quedó abajo' : 'empató') },
-      { et: 'Diferencia por año', tit: 'Rentabilidad anual compuesta de BTC menos la tasa efectiva del banco (' + TE + '); solo con un año o más', v: (f) => (f.difPuntos != null ? color(f.difPuntos, esc(F.num(f.difPuntos * 100, 1, true)) + ' puntos') : '—' + (f.anualiza ? sub('menos de un año') : '')) },
-      { et: 'Precio de empate', tit: 'Precio de BTC con el que su inversión valdría lo mismo que en el banco: el precio de compra, con los mismos intereses del banco', v: (f) => esc(F.price(f.empate)) },
-      { et: 'Para empatar, BTC…', tit: 'Cuánto puede bajar BTC desde el precio de hoy (o de la fecha de revisión) y seguir empatado con el banco, o cuánto tiene que subir para alcanzarlo', v: (f) => esc(margenEmpate(f)) },
-    ];
-    let h = '<table class="tabla rent"><thead><tr><th scope="col"><span class="vh">Concepto</span></th>' +
-      fs.map((f) => '<th class="n" scope="col"><span class="inv-col"><span class="muestra punto" style="background: var(--inv-' + f.n + ')"></span>Inversionista ' + f.n + '</span>' +
-        sub(esc(F.fecha(f.a, 'corta') + ' → ' + (f.alDia ? 'hoy' : F.fecha(f.b, 'corta')))) + '</th>').join('') + '</tr></thead><tbody>';
-    for (const r of FILAS) {
-      if (r.sec) { h += '<tr class="sec"><th scope="colgroup" colspan="' + (fs.length + 1) + '"><span>' + esc(r.sec) + (r.nota ? '<span class="sec-nota"> · ' + esc(r.nota) + '</span>' : '') + '</span></th></tr>'; continue; }
-      h += '<tr' + (r.fuerte ? ' class="fuerte"' : '') + '><th scope="row"' + (r.tit ? ' title="' + esc(r.tit) + '"' : '') + '>' + esc(r.et) + '</th>' +
-        fs.map((f) => '<td class="n">' + r.v(f) + '</td>').join('') + '</tr>';
-    }
-    $('#tablaRent').innerHTML = h + '</tbody></table>';
-    const notas = [];
-    if (filasRent.some((f) => f.anualiza && f.menosDeUnAnio)) notas.push('* Menos de un año: la tasa anual es una proyección.');
-    if (malos.length) notas.push((malos.length === 1 ? 'El inversionista ' + malos[0] + ' tiene' : 'Los inversionistas ' + unirN(malos) + ' tienen') + ' datos incompletos: revísalos en la pestaña «Estudio del precio».');
-    notas.push('Por año (simple) = ganancia total ÷ años. Anual compuesta = (lo que vale ÷ lo que puso) elevado a (1 ÷ años), menos 1; la mensual compuesta es lo mismo con meses.');
-    notas.push('Banco = lo que puso × (1 + ' + T + ' ÷ 12) elevado a los meses completos (cada mes cierra el mismo día en que entró), más la parte proporcional de los días del mes en curso. Precio de empate = precio de compra × lo mismo que crece el dinero en el banco.');
-    $('#notasRent').innerHTML = notas.map((x) => '<span>' + esc(x) + '</span>').join('');
-  }
-
-  function pintarRentBarras() {
-    const T = tasaTxt();
-    const filas = filasRent.map((f) => ({ n: f.n, r: f.compuesta, aviso: f.anualiza && f.menosDeUnAnio, nota: f.dias === 0 ? 'entró hoy' : 'menos de un mes: no se anualiza' }));
-    $('#lienzoBarras').style.height = grafBarras.alto(filas.length) + 'px';
-    grafBarras.dibujar({ filas, ref: R.efectiva(st.tasa), refTxt: 'Banco: ' + efTxt() + ' efectivo al año' });
-    $('#notaBarras').textContent = 'Cada barra es la rentabilidad anual compuesta de un inversionista; la línea punteada es el banco: ' + T + ' anual con interés compuesto mensual, que equivale a ' + efTxt() + ' efectivo al año. Las barras que pasan a la derecha de esa línea le ganaron al banco.' + (filasRent.some((f) => f.anualiza && f.menosDeUnAnio) ? ' Las barras claras con * llevan menos de un año: su tasa anual es una proyección y, si es muy grande, la barra se corta (el número sí es el real).' : '');
-  }
-  function tipBarras(p) {
-    const tip = $('#tipBarras');
-    const f = p && filasRent.find((q) => q.n === p.fila.n);
-    if (!f) { tip.hidden = true; return; }
-    const fila = (a, b) => '<span>' + esc(a) + '</span><span>' + b + '</span>';
-    tip.innerHTML = '<div class="t1">Inversionista ' + f.n + '</div><div class="rej">' +
-      fila('Mantuvo', esc(F.duracion(f.dias))) +
-      fila('Ganancia total', cp(f.total)) +
-      (f.compuesta != null ? fila('Por año (simple)', cp(f.simple)) + fila('Anual compuesta', '<b>' + cp(f.compuesta) + (f.menosDeUnAnio ? '*' : '') + '</b>') : '') +
-      fila('Banco', esc(efTxt()) + ' efectivo al año') +
-      fila('BTC frente al banco', dinero(f.dif)) + '</div>';
-    ponerTip(tip, p.x, p.y, p.W, p.H);
-  }
-
-  function veredicto(f) {
-    if (f.dias === 0) return 'Entró hoy: todavía no hay recorrido.';
-    let t = (f.alDia ? 'Hoy' : 'Al ' + esc(F.fecha(f.b, 'corta'))) + ': en BTC <b>' + esc(F.usd(f.valor)) + '</b> · en el banco <b>' + esc(F.usd(f.valorDep)) + '</b> · diferencia ' + dinero(f.dif) + '.';
-    if (f.adelante != null) t += ' Estuvo por delante del banco el ' + esc(F.pct(f.adelante, f.adelante > 0 && f.adelante < 0.1 ? 1 : 0)) + ' de los días.';
-    return t;
-  }
-  function pintarRentMinis() {
-    const T = tasaTxt();
-    const paso = 100 / filasRent.length;
-    const multi = filasRent.map((f, i) => 'var(--inv-' + f.n + ') ' + (i * paso).toFixed(2) + '% ' + ((i + 1) * paso).toFixed(2) + '%').join(', ');
-    $('#leyendaRent').innerHTML = '<span><span class="muestra multicolor" style="background: linear-gradient(90deg, ' + multi + ')"></span>Su inversión en BTC (con el color de cada inversionista)</span>' +
-      '<span><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>El mismo dinero en el banco al ' + esc(T) + ' anual, con interés compuesto mensual</span>';
-    const cont = $('#minis');
-    cont.innerHTML = filasRent.map((f) =>
-      '<div class="mini" data-n="' + f.n + '">' +
-      '<h4><span class="muestra" style="background: var(--inv-' + f.n + ')"></span>Inversionista ' + f.n + ' · entró el ' + esc(F.fecha(f.a, 'corta')) + ' con ' + esc(F.usd(f.monto)) + '</h4>' +
-      '<div class="lienzo alto-s"><canvas role="img" aria-label="' + esc('Inversionista ' + f.n + ': su inversión en BTC frente al mismo dinero en el banco al ' + T + ', día a día') + '"></canvas><div class="tip" hidden></div></div>' +
-      '<p class="veredicto">' + veredicto(f) + '</p></div>').join('');
-    minis = filasRent.map((f) => {
-      const caja = cont.querySelector('.mini[data-n="' + f.n + '"]');
-      const tip = caja.querySelector('.tip');
-      const g = GR.inversionistas(caja.querySelector('canvas'), Object.assign({ onPunto: (p) => tipMini(p, f, tip), vacio: 'Entró hoy: todavía no hay recorrido.' }, FMT_INV));
-      const pts = (k) => f.serie.map((q) => ({ t: q.t, m: q[k] / f.monto, valor: q[k], pct: q[k] / f.monto - 1 }));
-      g.dibujar({ series: [
-        { n: f.n, gris: true, punteada: true, rotulo: 'Banco', nombre: 'En el banco', puntos: pts('dep') },
-        { n: f.n, rotulo: 'BTC', nombre: 'En BTC', puntos: pts('valor') },
-      ] });
-      return { f, g };
-    });
-  }
-  function tipMini(p, f, tip) {
-    const vb = p && p.valores.find((v) => !v.gris);
-    const vd = p && p.valores.find((v) => v.gris);
-    if (!vb && !vd) { tip.hidden = true; return; }
-    let h = '<div class="t1">' + esc(mayus(F.fecha((vb || vd).p.t, 'diaSemana'))) + '</div>';
-    if (vb) h += '<div class="fila-inv"><span class="muestra linea" style="border-color: var(--inv-' + f.n + ')"></span>En BTC<b>' + esc(F.usd(vb.p.valor)) + ' · ' + cp(vb.p.pct) + '</b></div>';
-    if (vd) h += '<div class="fila-inv"><span class="muestra linea punteada" style="border-color: var(--ink-2)"></span>En el banco<b>' + esc(F.usd(vd.p.valor)) + ' · ' + cp(vd.p.pct) + '</b></div>';
-    if (vb && vd) h += '<div class="fila-inv">Diferencia<b>' + dinero(vb.p.valor - vd.p.valor) + '</b></div>';
-    tip.innerHTML = h;
-    ponerTip(tip, p.x, 40, p.W, p.H);
-  }
-
-  function pintarRentTexto() {
-    secsRent = R.informe(filasRent, st.tasa);
-    $('#anRentEstado').textContent = 'Frente al banco al ' + tasaTxt() + ' anual con interés compuesto mensual · ' + filasRent.length + (filasRent.length === 1 ? ' inversionista' : ' inversionistas');
-    $('#anRentTexto').innerHTML = secsRent.map((s) => '<section><h3>' + (s.n ? '<span class="muestra" style="background: var(--inv-' + s.n + ')"></span>' : '') + esc(s.titulo) + '</h3>' +
-      s.parrafos.map((p) => '<p>' + htmlSeg(segmentos(p), Infinity) + '</p>').join('') + '</section>').join('');
-  }
-  function copiarRent() {
-    if (!secsRent.length) return;
-    copiarTexto('ESTUDIO BTC · RENTABILIDAD ANUAL FRENTE AL BANCO AL ' + tasaTxt() + ' ANUAL CON INTERÉS COMPUESTO MENSUAL\n\n' + AN.texto(secsRent), $('#btnCopiarRent'));
-  }
-
   /* ---------- Arranque ---------- */
   async function iniciar() {
     grafVelas = GR.velas($('#cvVelas'), {
@@ -1162,6 +818,9 @@
       fmtPrecio: F.price,
       onPunto: tipVelas,
       onFijar: (f) => { velaFija = f; if (!f) $('#tipVelas').hidden = true; },
+      fmtRegla: reglaTxt,
+      onLinea: ponerLinea,
+      onMoverLinea: moverLinea,
       onSeleccion: (va, vb) => {
         const intradia = A.TF[est.tf] && A.TF[est.tf].intradia;
         const a = intradia ? Math.floor(va.t / DIA) * DIA : Math.max(INICIO, va.t);
@@ -1169,19 +828,15 @@
         ponerPeriodo(a, b, { tf: 'auto' });
       },
     });
-    grafInv = GR.inversionistas($('#cvInv'), Object.assign({ onPunto: tipInv }, FMT_INV));
-    grafBarras = GR.barras($('#cvBarras'), { onPunto: tipBarras, fmtPct: (x) => F.pctS(x, Math.abs(x) >= 10 ? 0 : 1), fmtEje: (x) => F.pctS(x, 0) });
     $('#tipVelas').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-accion]');
       if (!b) return;
       const ac = b.dataset.accion;
       const { a, b: fin } = periodo();
-      if (ac === 'cerrar') soltarVela(); else if (ac === 'inv') agregarInv(+b.dataset.t);
+      if (ac === 'cerrar') soltarVela(); else if (ac === 'soporte' || ac === 'resistencia') { soltarVela(); agregarLinea({ tipo: ac, p: +b.dataset.p }); }
       else if (ac === 'dentro') { velaFija = null; ponerPeriodo(+b.dataset.a, +b.dataset.b, { tf: 'auto' }); } else if (ac === 'desde') { velaFija = null; ponerPeriodo(+b.dataset.t, fin); } else if (ac === 'hasta') { velaFija = null; ponerPeriodo(a, +b.dataset.t); }
     });
     armarControles();
-    ponerVista(vistaDeHash() || st.vista, { sinScroll: true });
-    pintarListaInv();
     try {
       const r = await fetch('data/btc-diario.json', { cache: 'no-cache' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1193,11 +848,10 @@
       $('#vivoTxt').textContent = 'Sin datos';
       return;
     }
-    pintarListaInv();
     recalcular();
     const ok = await completarEnVivo();
     pintarVivo(ok);
-    if (ok) { pintarListaInv(); recalcular({ silencioso: true }); }
+    if (ok) recalcular({ silencioso: true });
     setInterval(async () => {
       if (document.hidden) return;
       const ok2 = await completarEnVivo();

@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Estudio BTC</title>
-  <meta name="description" content="La historia del precio de bitcoin desde 2010: velas, subidas y caídas, inversionistas que entraron en distintas fechas y un analista que lo explica.">
+  <meta name="description" content="La historia del precio de bitcoin desde 2010: velas, soportes y resistencias, subidas y caídas, y un analista que lo explica.">
   <meta name="theme-color" content="#eef2f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#070d1a" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="css/estudio.css?v=6">
+  <link rel="stylesheet" href="css/estudio.css?v=7">
   <script>
     try { var t = localStorage.getItem('estudio-btc:tema'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) { /* sin almacenamiento */ }
   </script>
@@ -37,13 +37,7 @@
     <button type="button" class="btn chico primario" id="btnAvisoActualizar" data-actualizar>Actualizar ahora</button>
   </div>
 
-  <nav class="vistas" role="tablist" aria-label="Pestañas">
-    <button type="button" role="tab" id="tabEstudio" data-vista="estudio" aria-controls="vistaEstudio" aria-selected="true">Estudio del precio</button>
-    <button type="button" role="tab" id="tabRent" data-vista="rent" aria-controls="vistaRent" aria-selected="false" tabindex="-1">Rentabilidad anual</button>
-  </nav>
-
   <main>
-  <div id="vistaEstudio" role="tabpanel" aria-labelledby="tabEstudio">
   <section class="panel filtros" aria-label="Periodo de estudio">
     <div class="filtros-fila">
       <div class="fechas">
@@ -73,26 +67,18 @@
         </div>
       </div>
       <div class="capas" id="capas" role="group" aria-label="Qué mostrar en el gráfico"></div>
+      <div class="dibujo" id="dibujo" role="group" aria-label="Marcar en el gráfico">
+        <span class="dibujo-et">Marcar en el gráfico</span>
+        <button type="button" class="btn chico" data-herr="soporte" aria-pressed="false"><span class="muestra linea" style="border-color: var(--up-t)"></span>Soporte</button>
+        <button type="button" class="btn chico" data-herr="resistencia" aria-pressed="false"><span class="muestra linea" style="border-color: var(--down-t)"></span>Resistencia</button>
+        <button type="button" class="btn chico" data-herr="regla" aria-pressed="false"><span class="muestra linea inclinada" style="border-color: var(--accent)"></span>Regla</button>
+      </div>
+      <p class="nota ayuda-dibujo" id="ayudaDibujo" role="status"></p>
       <div class="lienzo alto-l"><canvas id="cvVelas" tabindex="0" role="img" aria-label="Gráfico de velas del precio de BTC en el periodo elegido"></canvas><div class="tip" id="tipVelas" hidden></div></div>
+      <div class="lineas" id="lineas" hidden></div>
       <p class="nota" id="notaVelas"></p>
       <details class="desplegable" id="detHechos"><summary id="sumHechos">Hechos importantes del periodo</summary><div class="tabla-scroll" id="tablaHechos"></div></details>
       <details class="desplegable" id="detTablaVelas"><summary>Ver las velas en una tabla</summary><div class="tabla-scroll" id="tablaVelas"></div></details>
-    </section>
-
-    <section class="panel tarjeta" id="secInv" aria-labelledby="tInv">
-      <div class="cab"><h2 id="tInv">Inversionistas</h2></div>
-      <p class="nota">Elige el día en que entró cada inversionista y cuánto puso. Si quieres revisarlo hasta una fecha, ponla en «Revisar hasta»; si la dejas vacía, lo sigo hasta hoy. Hasta 5 a la vez. También puedes tocar una vela del gráfico y elegir «+ Inversionista que entró aquí».</p>
-      <div class="lista-inv" id="listaInv"></div>
-      <div class="inv-acciones">
-        <button type="button" class="btn primario" id="btnAgregarInv">+ Agregar inversionista</button>
-        <div class="chips" id="atajosInv" role="group" aria-label="Agregar un inversionista en una fecha clave"></div>
-      </div>
-      <h3>Cómo se movió la inversión de cada uno</h3>
-      <div class="leyenda" id="leyendaInv"></div>
-      <div class="lienzo alto-m"><canvas id="cvInv" role="img" aria-label="Ganancia o pérdida de cada inversionista desde el día en que entró"></canvas><div class="tip" id="tipInv" hidden></div></div>
-      <p class="nota">Cada línea arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
-      <div class="tabla-scroll" id="tablaInv"></div>
-      <p class="nota"><button type="button" class="enlace" data-ir="rent">Ver la ganancia por año de cada uno y compararla con el banco →</button></p>
     </section>
 
     <aside class="panel analista" id="analista" aria-labelledby="tAn">
@@ -157,54 +143,6 @@
       </div>
     </section>
   </div>
-  </div>
-
-  <div id="vistaRent" role="tabpanel" aria-labelledby="tabRent" hidden>
-    <section class="panel filtros" aria-label="Con qué se compara">
-      <div class="filtros-fila">
-        <label class="campo en-linea tasa"><span>Comparar con el banco al</span><input type="text" id="tasaDep" inputmode="decimal" autocomplete="off" aria-describedby="tasaEq tasaAyuda"><span>% anual, con interés compuesto mensual</span></label>
-        <span class="tasa-eq" id="tasaEq"></span>
-      </div>
-      <p class="filtros-desc" id="tasaAyuda">Uso los inversionistas de la pestaña «Estudio del precio» (ahí se agregan, se quitan o se cambian). Para cada uno: su ganancia repartida entre el tiempo que la mantuvo, y lo que tendría si ese mismo dinero hubiera estado en el banco, que cada mes suma al saldo la tasa anual ÷ 12 (interés compuesto mensual).</p>
-      <p class="error-campo" id="tasaError" hidden>Escribe una tasa entre 0 y 100, por ejemplo 4 o 4.5.</p>
-    </section>
-
-    <div class="rejilla">
-      <section class="panel tarjeta" id="rentVacio" hidden><p class="vacio" id="rentVacioTxt"></p></section>
-
-      <section class="kpis" id="rentKpis" aria-label="Resumen de la comparación"></section>
-
-      <section class="panel tarjeta" id="secRentTabla" aria-labelledby="tRentTabla">
-        <div class="cab"><h2 id="tRentTabla">Rentabilidad de cada inversionista</h2></div>
-        <div class="tabla-scroll" id="tablaRent"></div>
-        <p class="notas-pie" id="notasRent"></p>
-      </section>
-
-      <section class="panel tarjeta" id="secRentBarras" aria-labelledby="tRentBarras">
-        <div class="cab"><h2 id="tRentBarras">Rentabilidad anual compuesta frente al banco</h2></div>
-        <div class="lienzo" id="lienzoBarras"><canvas id="cvBarras" role="img" aria-label="Rentabilidad anual compuesta de cada inversionista frente a la tasa efectiva del banco"></canvas><div class="tip" id="tipBarras" hidden></div></div>
-        <p class="nota" id="notaBarras"></p>
-      </section>
-
-      <section class="panel tarjeta" id="secRentDia" aria-labelledby="tRentDia">
-        <div class="cab"><h2 id="tRentDia">Día a día: su inversión en BTC frente al mismo dinero en el banco</h2></div>
-        <div class="leyenda" id="leyendaRent"></div>
-        <div class="minis" id="minis"></div>
-        <p class="nota">Cada gráfico arranca en 0% el día en que entró el inversionista. La escala es proporcional: subir de +0% a +100% ocupa lo mismo que bajar de 0% a −50%.</p>
-      </section>
-
-      <aside class="panel analista" id="anRent" aria-labelledby="tAnRent">
-        <div class="an-cab">
-          <div class="an-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent)"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/><path d="M7 7l3-2 6 6 4-3"/></svg>
-          </div>
-          <div class="an-tit"><h2 id="tAnRent">El analista</h2><p class="nota" id="anRentEstado">Esperando los datos…</p></div>
-          <div class="an-btns"><button type="button" class="btn chico" id="btnCopiarRent">Copiar</button></div>
-        </div>
-        <div class="an-texto" id="anRentTexto"></div>
-      </aside>
-    </div>
-  </div>
   </main>
 
   <footer class="pie">
@@ -216,13 +154,13 @@
   </footer>
 </div>
 
-<script src="js/formato.js?v=6"></script>
-<script src="js/eventos.js?v=6"></script>
-<script src="js/analisis.js?v=6"></script>
-<script src="js/analista.js?v=6"></script>
-<script src="js/rentabilidad.js?v=6"></script>
-<script src="js/grafico.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/formato.js?v=7"></script>
+<script src="js/eventos.js?v=7"></script>
+<script src="js/analisis.js?v=7"></script>
+<script src="js/analista.js?v=7"></script>
+<script src="js/lineas.js?v=7"></script>
+<script src="js/grafico.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 <script>
   /* «Actualizar»: trae la última versión publicada y recarga la página (el modo sin conexión se pone al día solo).
      Además, al abrir y cada vez que se vuelve a la ventana, pregunta a GitHub si hay una versión nueva y avisa.

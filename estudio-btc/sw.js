@@ -2,11 +2,11 @@
    La página (el HTML) se pide siempre preguntándole a GitHub si cambió: GitHub deja que el navegador la guarde
    10 minutos, y sin esto los cambios publicados no se verían al abrir la app.
    Solo guarda archivos de esta app (Binance y Bitstamp van directo a la red). */
-const CACHE = 'eb-app-v6';
+const CACHE = 'eb-app-v7';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'css/estudio.css?v=6', 'js/formato.js?v=6', 'js/eventos.js?v=6', 'js/analisis.js?v=6', 'js/analista.js?v=6',
-  'js/rentabilidad.js?v=6', 'js/grafico.js?v=6', 'js/app.js?v=6', 'data/btc-diario.json',
+  'css/estudio.css?v=7', 'js/formato.js?v=7', 'js/eventos.js?v=7', 'js/analisis.js?v=7', 'js/analista.js?v=7',
+  'js/lineas.js?v=7', 'js/grafico.js?v=7', 'js/app.js?v=7', 'data/btc-diario.json',
 ];
 
 self.addEventListener('install', (e) => {

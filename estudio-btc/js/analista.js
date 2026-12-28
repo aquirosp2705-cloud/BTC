@@ -52,7 +52,7 @@
   }
 
   /* o: { a, b (ms), tf ('auto' o id), velasTf (velas de horas ya bajadas, opcional), prevClose, umbral ('auto' o
-        fracción), inversionistas ([{ id, n, entrada, monto, hasta (null = hoy) }]), panico, toma } */
+        fracción) } */
   function estudiar(todas, o) {
     const per = A.rango(todas, o.a, o.b);
     if (!per.length) return null;
@@ -68,14 +68,11 @@
     const umbral = o.umbral && o.umbral !== 'auto' ? +o.umbral : A.umbralAuto(res.dias);
     const tr = A.tramos(per, umbral);
     const t0 = deTodo(todas);
-    const opt = { panico: o.panico || -0.3, toma: o.toma || 1 };
-    const inversionistas = (o.inversionistas || []).map((x, k) => Object.assign(A.inversionista(todas, x, HALVINGS, opt) || { error: true, inv: x }, { n: x.n || k + 1, id: x.id }));
     const por = A.cohortePor(res.dias);
     return {
       todas, per, res, tf: tfReal, tfPedido: tf, velas, ext, umbral, tramos: tr, mayores: A.mayoresTramos(tr, 5),
       ctxIni: A.contexto(todas, per[0].t, HALVINGS), ctxFin: A.contexto(todas, per[per.length - 1].t, HALVINGS),
       ctxHoy: A.contexto(todas, todas[todas.length - 1].t, HALVINGS),
-      inversionistas,
       cohortePor: por, cohortes: A.cohortes(todas, o.a, o.b, por),
       probPer: A.probabilidades(todas, o.a, o.b), probTodo: t0.prob, hist: t0.hist, ciclos: t0.ciclos, volHist: t0.vol,
       picos: A.picosVolumen(todas, o.a, o.b), presion: A.presionExtremos(per, 3),
@@ -175,21 +172,7 @@
       S.push({ id: 'periodo', titulo: 'El periodo en una mirada', parrafos: P });
     }
 
-    /* 2. Los inversionistas que elegiste (lo principal: va antes que el detalle del mercado) */
-    const iv = (est.inversionistas || []).filter((x) => x.sim);
-    if (iv.length) {
-      const conCorte = iv.some((x) => !x.sim.alDia);
-      const uno = iv.length === 1;
-      S.push({
-        id: 'inversionistas',
-        titulo: uno ? 'El inversionista que elegiste' : 'Los ' + iv.length + ' inversionistas que elegiste',
-        parrafos: [(uno ? 'Analicé a un inversionista que entró' : 'Analicé a ' + iv.length + ' inversionistas que entraron') + ' en la fecha y con el monto que elegiste. ' + (uno ? 'Compró' : 'Cada uno compró') + ' una sola vez, al precio de cierre del día en que entró' + (conCorte ? (uno ? '. Como tiene fecha de revisión, lo miro hasta ese día y además te cuento qué le habría pasado si mantenía hasta hoy.' : '. A los que tienen fecha de revisión los miro hasta ese día y además te cuento qué les habría pasado si mantenían hasta hoy.') : (uno ? ', y lo sigo' : ', y los sigo') + ' hasta hoy, ' + fl(est.todas[est.todas.length - 1].t) + '.') + ' Sus fechas no dependen del periodo de arriba: cada uno se mide desde el día en que entró.'],
-      });
-      for (const x of iv) S.push({ id: 'inv-' + x.n, n: x.n, titulo: 'Inversionista ' + x.n + ' · entró el ' + fc(x.sim.a), parrafos: parrafosInversionista(x, est) });
-      if (iv.length >= 2) S.push({ id: 'comparacion', titulo: 'Comparación entre los inversionistas', parrafos: comparacion(iv) });
-    }
-
-    /* 3. Las subidas y caídas más fuertes */
+    /* 2. Las subidas y caídas más fuertes */
     {
       const P = [];
       const ms = est.mayores.subidas[0];
@@ -217,7 +200,7 @@
       S.push({ id: 'movimientos', titulo: 'Las subidas y caídas más fuertes', parrafos: P });
     }
 
-    /* 4. Compradores y vendedores */
+    /* 3. Compradores y vendedores */
     {
       const P = [];
       const cs = est.cohortes;
@@ -257,7 +240,7 @@
       S.push({ id: 'compradores', titulo: 'Compradores y vendedores', parrafos: P });
     }
 
-    /* 5. Lo que enseña la historia */
+    /* 4. Lo que enseña la historia */
     {
       const P = [];
       const pt = est.probTodo.filter((x) => x.n > 0);
@@ -307,128 +290,6 @@
     return S;
   }
 
-  /* ---------- Los inversionistas ---------- */
-  function clima(c, est) {
-    if (!c) return '';
-    if (c.dd >= -0.1) return ' Fue una compra en plena euforia, cerca de los máximos.';
-    if (isNum(c.vsM200s) && c.vsM200s < 0) return ' Además, el precio estaba por debajo de su media de 200 semanas (' + F.price(c.m200s) + ')' + (isNum(est.hist.bajo200) ? ', algo que pasó solo en el ' + F.pct(est.hist.bajo200, 0) + ' de los días desde ' + F.fecha(est.hist.desde200, 'anio') : '') + ': fue una compra en zona de miedo.';
-    if (c.dd <= -0.6) return ' Fue una compra en pleno miedo, cuando casi nadie quería BTC.';
-    return '';
-  }
-  function estadoTexto(x) {
-    const s = x.sim;
-    const hoy = s.alDia;
-    switch (x.estado) {
-      case 'siempreGano': return hoy ? 'Nunca estuvo en pérdida desde que entró.' : 'Hasta esa fecha nunca estuvo en pérdida.';
-      case 'recupero': return hoy ? 'Estuvo en pérdida, pero la mantuvo y hoy está en ganancia.' : 'Había estado en pérdida, pero la mantuvo y se recuperó.';
-      case 'devolvio': return 'Llegó a ganar ' + F.pctS(s.mejor.pct) + ' (' + fc(s.mejor.t) + ') y lo devolvió todo' + (hoy ? ': hoy sigue perdiendo.' : '.');
-      case 'pierde': return hoy ? 'Solo estuvo en ganancia por momentos y hoy sigue perdiendo.' : 'Solo estuvo en ganancia por momentos.';
-      case 'nuncaGano': return hoy ? 'Desde que entró nunca ha estado en ganancia: sigue perdiendo.' : 'Hasta esa fecha nunca estuvo en ganancia.';
-      default: return '';
-    }
-  }
-  function parrafosInversionista(x, est) {
-    const s = x.sim;
-    const f = s.fin;
-    const P = [];
-    let t1 = 'Entró el ' + b(fl(s.a)) + ' con ' + b(F.usd(x.inv.monto)) + ' y compró ' + b(F.btc(x.btc)) + ' a ' + b(F.price(x.precio)) + ' por BTC' + (x.aprox ? ' (precio aproximado: el promedio de ese día en Mt. Gox)' : '') + '.';
-    if (x.ctx) t1 += ' En ese momento BTC ' + faseTexto(x.ctx) + '.' + clima(x.ctx, est);
-    P.push(t1);
-    const cam = [];
-    const tuvoMejor = s.mejor.pct > 0.0005;
-    const tuvoPeor = s.peor.pct < -0.0005;
-    /* «Nunca estuvo en pérdida / en ganancia» lo dice el párrafo siguiente (estadoTexto): aquí no se repite. */
-    if (tuvoMejor) cam.push('Su mejor momento fue el ' + b(fl(s.mejor.t)) + ', cuando su inversión valía ' + b(F.usd(s.mejor.valor)) + ' (' + F.pctS(s.mejor.pct) + ').');
-    if (tuvoPeor) cam.push((tuvoMejor ? 'El peor fue el ' : 'Su peor momento fue el ') + b(fl(s.peor.t)) + ': valía ' + b(F.usd(s.peor.valor)) + ' (' + F.pctS(s.peor.pct) + ').');
-    if (s.dias > 2 && s.diasGanancia > 0 && s.diasPerdida > 0) cam.push('De ' + F.num(s.dias, 0) + ' días, estuvo ' + F.num(s.diasGanancia, 0) + ' en ganancia (' + F.pct(s.diasGanancia / s.dias, 0) + ') y ' + F.num(s.diasPerdida, 0) + ' en pérdida.');
-    if (s.racha && s.racha.dias > 7) {
-      if (!tuvoMejor && s.racha.abierta) cam.push((s.alDia ? 'Lleva ' : 'A la fecha de revisión llevaba ') + b(F.duracion(s.racha.dias)) + ' en pérdida, sin salir ni un día.');
-      else cam.push('Su racha más larga en pérdida duró ' + b(F.duracion(s.racha.dias)) + (s.racha.abierta ? (s.alDia ? ' y todavía no termina.' : ' y seguía abierta en la fecha de revisión.') : ' (' + fc(s.racha.desde) + ' → ' + fc(s.racha.hasta) + ').'));
-    }
-    if (x.dobla) cam.push('Duplicó su dinero por primera vez el ' + fc(x.dobla.t) + ', ' + F.duracion(x.dobla.dias) + ' después de entrar.');
-    if (x.devuelto > 0.2 && x.estado !== 'devolvio') cam.push('Desde su mejor momento, su inversión perdió ' + b(F.pct(x.devuelto, 0)) + ' de su valor.');
-    if (cam.length) P.push(cam.join(' '));
-    const gp = (p, pasado) => ganaPierde(p.pct,
-      (pasado ? 'ganaba ' : 'gana ') + b(F.usd(p.pnl)) + ' (' + b(F.pctS(p.pct)) + ')',
-      (pasado ? 'perdía ' : 'pierde ') + b(F.usd(Math.abs(p.pnl))) + ' (' + b(F.pctS(p.pct)) + ')',
-      pasado ? 'estaba igual que al entrar' : 'está igual que al entrar');
-    if (s.alDia) {
-      let t = 'Hoy, ' + fl(f.t) + ', su inversión vale ' + b(F.usd(f.valor)) + ': ' + gp(f) + '. ' + estadoTexto(x);
-      if (x.mes && Math.abs(x.mes.pct) >= 0.005) t += ' En los últimos 30 días ' + (x.mes.pct > 0 ? 'subió' : 'bajó') + ' ' + pctAbs(x.mes.pct) + '.';
-      if (f.pct < -0.0005) t += ' Para recuperar lo invertido, BTC tiene que volver a ' + b(F.price(x.precio)) + ': subir ' + F.pct(x.precio / f.precio - 1) + ' desde el precio de hoy.';
-      P.push(t.trim());
-    } else {
-      const h = x.hoy;
-      P.push(('Al ' + b(fl(f.t)) + ', la fecha de revisión, su inversión valía ' + b(F.usd(f.valor)) + ': ' + gp(f, true) + '. ' + estadoTexto(x)).trim());
-      const sigue = h.pct > 0.0005 ? (f.pct > 0.0005 ? 'seguiría ganando' : 'ya estaría ganando') : h.pct < -0.0005 ? (f.pct < -0.0005 ? 'seguiría perdiendo' : 'estaría perdiendo') : 'estaría igual que al entrar';
-      P.push('Si vendió ese día, se quedó con ' + F.usd(f.valor) + '. Si en cambio la mantuvo, hoy valdría ' + b(F.usd(h.valor)) + ' (' + b(F.pctS(h.pct)) + '): ' + sigue + '. ' + (h.valor > f.valor ? 'Mantener le habría dado ' + b(F.usd(h.valor - f.valor)) + ' más que vender ese día.' : 'Vender ese día le ahorró ' + b(F.usd(f.valor - h.valor)) + ' frente a mantener hasta hoy.'));
-    }
-    const pf = (id) => x.perfiles.find((q) => q.id === id);
-    const pan = pf('panico');
-    const tom = pf('toma');
-    const hasta = s.alDia ? 'hasta hoy' : 'hasta la fecha de revisión';
-    const alt = [];
-    if (pan && !pan.nunca) alt.push('Si hubiera vendido por miedo al ver una pérdida de ' + F.pct(Math.abs(pan.umbral), 0) + ' (el ' + fc(pan.t) + '), se habría quedado con ' + b(F.usd(pan.valor)) + '. ' + (pan.vsMantener > 0 ? 'Mantener ' + hasta + ' le dio ' + b(F.usd(pan.vsMantener)) + ' más.' : 'Esa vez, vender por miedo le habría ahorrado ' + b(F.usd(-pan.vsMantener)) + '.'));
-    else if (pan) alt.push('Nunca llegó a perder ' + F.pct(Math.abs(pan.umbral), 0) + ', así que no tuvo motivo para vender por miedo.');
-    if (tom && !tom.nunca) alt.push('Si hubiera vendido al duplicar su dinero (el ' + fc(tom.t) + '), se habría llevado ' + b(F.usd(tom.valor)) + '; frente a mantener ' + hasta + ', ' + (tom.vsMantener > 0 ? 'habría dejado de ganar ' + b(F.usd(tom.vsMantener)) : 'se habría ahorrado ' + b(F.usd(-tom.vsMantener))) + '.');
-    else if (tom) alt.push('No llegó a duplicar su dinero' + (s.alDia ? '' : ' antes de la fecha de revisión') + '.');
-    if (alt.length) P.push('¿Y si hubiera actuado distinto? ' + alt.join(' '));
-    return P;
-  }
-  function comparacion(iv) {
-    const P = [];
-    const corte = iv.some((x) => !x.sim.alDia);
-    const nom = (x) => 'Inversionista ' + x.n;
-    const lista = (xs) => xs.map((x) => nom(x) + ' (' + F.pctS(x.sim.fin.pct) + ')').join(', ');
-    const gan = iv.filter((x) => x.sim.fin.pct > 0.0005).sort((p, q) => q.sim.fin.pct - p.sim.fin.pct);
-    const per = iv.filter((x) => x.sim.fin.pct < -0.0005).sort((p, q) => p.sim.fin.pct - q.sim.fin.pct);
-    const todosCorte = iv.every((x) => !x.sim.alDia);
-    const aCadaUno = todosCorte ? 'a la fecha de revisión de cada uno' : 'contando a cada uno hasta su fecha de revisión (o hasta hoy, si no tiene)';
-    let t = (corte ? aCadaUno.charAt(0).toUpperCase() + aCadaUno.slice(1) + ', ' : 'Hoy ') + b(gan.length + ' de ' + iv.length) + (corte ? (gan.length === 1 ? ' estaba ganando' : ' estaban ganando') : (gan.length === 1 ? ' va ganando' : ' van ganando')) + (gan.length ? ': ' + lista(gan) : '') + '.';
-    if (per.length) t += ' ' + (corte ? (per.length === 1 ? 'Estaba perdiendo el ' : 'Estaban perdiendo: ') : (per.length === 1 ? 'Sigue perdiendo el ' : 'Siguen perdiendo: ')) + lista(per) + '.';
-    else t += ' Ninguno ' + (corte ? 'estaba' : 'está') + ' perdiendo.';
-    P.push(t);
-    const puesto = iv.reduce((a, x) => a + x.inv.monto, 0);
-    const vale = iv.reduce((a, x) => a + x.sim.fin.valor, 0);
-    const valeHoy = iv.reduce((a, x) => a + x.hoy.valor, 0);
-    P.push('Entre todos pusieron ' + b(F.usd(puesto)) + (corte ? (todosCorte ? ' y, a sus fechas de revisión, tenían ' : ' y, ' + aCadaUno + ', tenían ') : ' y hoy tienen ') + b(F.usd(vale)) + ' (' + b(F.pctS(vale / puesto - 1)) + ').' + (corte ? ' Si todos hubieran mantenido hasta hoy, tendrían ' + F.usd(valeHoy) + ' (' + F.pctS(valeHoy / puesto - 1) + ').' : ''));
-    const ord = iv.slice().sort((p, q) => q.sim.fin.pct - p.sim.fin.pct);
-    const mj = ord[0];
-    const pj = ord[ord.length - 1];
-    const cuando = (x) => (!x.ctx ? '' : x.ctx.dd >= -0.0001 ? ', con BTC en su máximo histórico' : ', con BTC ' + pctAbs(x.ctx.dd) + ' por debajo de su máximo histórico');
-    if (mj !== pj) P.push('El de mejor resultado es el ' + b(nom(mj)) + ': entró el ' + fc(mj.sim.a) + ' a ' + F.price(mj.precio) + cuando(mj) + '. El de peor resultado, el ' + b(nom(pj)) + ': entró el ' + fc(pj.sim.a) + ' a ' + F.price(pj.precio) + cuando(pj) + '.');
-    const eu = iv.filter((x) => x.ctx && x.ctx.dd >= -0.1);
-    const mi = iv.filter((x) => x.ctx && x.ctx.dd <= -0.5);
-    if (eu.length && mi.length) {
-      const prom = (xs) => xs.reduce((a, x) => a + x.sim.fin.pct, 0) / xs.length;
-      const ne = eu.map(nom).join(', ');
-      const nm = mi.map(nom).join(', ');
-      P.push(prom(mi) > prom(eu)
-        ? 'Se cumple un patrón clásico de BTC: a los que compraron cerca de un máximo histórico (' + ne + ') les fue peor que a los que compraron con el precio más de ' + P50() + ' abajo (' + nm + '). Comprar con euforia salió más caro que comprar con miedo.'
-        : 'Esta vez no se cumplió el patrón clásico: a los que compraron cerca de un máximo histórico (' + ne + ') les fue mejor que a los que compraron con el precio más de ' + P50() + ' abajo (' + nm + ').');
-    }
-    const sufre = iv.slice().sort((p, q) => p.sim.peor.pct - q.sim.peor.pct)[0];
-    const larga = iv.filter((x) => x.sim.racha).sort((p, q) => q.sim.racha.dias - p.sim.racha.dias)[0];
-    const fuerte = sufre.sim.peor.pct < -0.1;
-    const largo = larga && larga.sim.racha.dias > 30;
-    const finRacha = (x) => (x.sim.racha.abierta ? (x.sim.alDia ? ', y todavía no sale' : ', y no había salido en su fecha de revisión') : '');
-    if (fuerte && largo && sufre === larga) {
-      P.push('El que más sufrió en el camino fue el ' + nom(sufre) + ': llegó a perder ' + b(pctAbs(sufre.sim.peor.pct)) + ' (' + fc(sufre.sim.peor.t) + ') y fue también el que más tiempo seguido estuvo en pérdida: ' + F.duracion(larga.sim.racha.dias) + finRacha(larga) + '.');
-    } else {
-      const su = [];
-      if (fuerte) su.push('El que más sufrió en el camino fue el ' + nom(sufre) + ': llegó a perder ' + b(pctAbs(sufre.sim.peor.pct)) + ' (' + fc(sufre.sim.peor.t) + ').');
-      if (largo) su.push('El que más tiempo seguido estuvo en pérdida fue el ' + nom(larga) + ': ' + F.duracion(larga.sim.racha.dias) + finRacha(larga) + '.');
-      if (su.length) P.push(su.join(' '));
-    }
-    const vs = [];
-    for (const x of iv) {
-      const p = x.perfiles.find((q) => q.id === 'vendedor');
-      if (p) vs.push('quien vendió el día que entró el ' + nom(x) + ' (a ' + F.price(p.precio) + ') ' + (p.hoyPct > 0 ? 'dejó de ganar ' + b(F.pct(p.hoyPct)) : 'se salvó de una caída de ' + b(pctAbs(p.hoyPct))));
-    }
-    if (vs.length) P.push('¿Y los que les vendieron? En cada compra hubo alguien del otro lado. Hasta hoy, ' + vs.join('; ') + '.');
-    return P;
-  }
-
   const ETIQUETA = { '1h': 'La hora', '4h': 'La vela de 4 horas', '1d': 'El día', '1w': 'La semana', '1M': 'El mes', '3M': 'El trimestre', '1y': 'El año' };
   /* La vela con su artículo, para usar en una frase: «el lunes 12 de abril de 2021», «la semana del 12 jul 2021». */
   function fechaVela(t, tf) {
@@ -442,17 +303,11 @@
 
   function cierre(est) {
     const r = est.res;
-    const iv = (est.inversionistas || []).filter((x) => x.sim);
     const ideas = [];
     if (r.caida && r.caida.pct < -0.5) ideas.push('En este periodo hubo una caída de más de la mitad: con BTC, cuánto se invierte importa tanto como cuándo.');
     else if (isNum(r.vol) && r.vol > 0.9) ideas.push('Fue un periodo de volatilidad muy alta: conviene invertir solo lo que se puede dejar quieto varios años.');
-    if (iv.some((x) => x.estado === 'recupero' && x.sim.peor.pct < -0.3)) ideas.push('Entre los inversionistas hubo quien aguantó una pérdida de más de ' + F.pct(0.3, 0) + ' sin vender y terminó en ganancia: esa vez, la paciencia pagó.');
-    if (iv.some((x) => x.estado === 'devolvio')) ideas.push('Hubo quien llegó a ganar y lo devolvió todo: sin un plan de salida, una ganancia que no se toma puede desaparecer.');
-    const caidas = est.hist.caidas;
-    const cerradas = caidas.filter((c) => c.recup).length;
-    if (cerradas && iv.some((x) => x.sim.alDia && x.sim.fin.pct < -0.0005)) ideas.push('Los que hoy siguen perdiendo dependen de que el precio vuelva a su precio de entrada. De las ' + caidas.length + ' caídas de más de ' + P50() + ' desde un máximo, BTC superó su máximo anterior en ' + cerradas + (caidas.some((c) => c.abierta) ? ' (la actual sigue abierta)' : '') + ', pero nada garantiza que se repita.');
     const base = ideas.length ? ideas.join(' ') + ' ' : '';
-    return base + 'Este estudio es educativo y se basa en precios históricos: **no es asesoría financiera** y el pasado no garantiza lo que viene. Cambia el periodo, la vela o los inversionistas y vuelvo a escribir el análisis.';
+    return base + 'Este estudio es educativo y se basa en precios históricos: **no es asesoría financiera** y el pasado no garantiza lo que viene. Cambia el periodo o la vela y vuelvo a escribir el análisis.';
   }
 
   /* Texto plano del informe (para copiar). */

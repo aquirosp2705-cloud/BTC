@@ -28,10 +28,18 @@
 <script defer src="js/liq.js?v=1"></script>
 <script defer src="js/events.js?v=4"></script>
 <script defer src="js/impact.js?v=3"></script>
-<script defer src="js/mercado.js?v=5"></script>
+<script defer src="js/mercado.js?v=6"></script>
+<!-- Pestaña «Velas»: soporte, resistencia y regla. Después de mercado.js, que arma las pestañas. -->
+<link rel="stylesheet" href="css/velas.css?v=1">
+<script defer src="js/marcas.js?v=1"></script>
+<script defer src="js/velas-grafico.js?v=1"></script>
+<script defer src="js/velas.js?v=1"></script>
 <!-- Recuadro «Índice de miedo y codicia» (alternative.me). -->
 <link rel="stylesheet" href="css/miedo.css?v=2">
-<script defer src="js/miedo.js?v=2"></script>
+<script defer src="js/miedo.js?v=3"></script>
+<!-- Vista ligera: bloques secundarios plegados. Va al final, cuando los demás ya se montaron. -->
+<link rel="stylesheet" href="css/ligera.css?v=1">
+<script defer src="js/ligera.js?v=1"></script>
 </head>
 <body>
 <header class="top">
@@ -93,16 +101,6 @@
     <div id="pos-body"></div>
   </section>
 
-  <section class="card" id="sec-avg" aria-labelledby="avg-title" hidden>
-    <div class="card-h">
-      <h2 id="avg-title">¿Cuánto comprar para bajar tu promedio?</h2>
-      <span class="sub" id="avg-sub">Comprando al precio de hoy</span>
-      <span class="grow"></span>
-      <div class="seg" id="avg-coins" role="group" aria-label="Moneda" hidden></div>
-    </div>
-    <div id="avg-body"></div>
-  </section>
-
   <section class="card" id="sec-ord" aria-labelledby="ord-title">
     <div class="card-h">
       <h2 id="ord-title">Órdenes de trading</h2>
@@ -112,6 +110,16 @@
       <button class="btn primary" id="btn-order" type="button"></button>
     </div>
     <div id="ord-body"></div>
+  </section>
+
+  <section class="card" id="sec-avg" aria-labelledby="avg-title" hidden>
+    <div class="card-h">
+      <h2 id="avg-title">¿Cuánto comprar para bajar tu promedio?</h2>
+      <span class="sub" id="avg-sub">Comprando al precio de hoy</span>
+      <span class="grow"></span>
+      <div class="seg" id="avg-coins" role="group" aria-label="Moneda" hidden></div>
+    </div>
+    <div id="avg-body"></div>
   </section>
 
   <section class="card" id="sec-proj" aria-labelledby="proj-title" hidden>

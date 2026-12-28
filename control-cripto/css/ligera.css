@@ -1,0 +1,23 @@
+/* Vista ligera (js/ligera.js): bloques secundarios plegados en una línea */
+.plegable .card-h h2 { cursor: pointer; }
+.pl-btn svg { width: 15px; height: 15px; transition: transform .15s; }
+.pl-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.plegada > :not(.card-h) { display: none !important; }
+.plegada .card-h { padding-bottom: 16px; }
+.plegada .card-h > .seg, .plegada .card-h > .btn:not(.pl-btn), .plegada .card-h > .fg-ayuda, .plegada .card-h > .fg-state { display: none !important; }
+.fg-mini { font-size: 14px; font-weight: 650; }
+.plegable:not(.plegada) .fg-mini { display: none; }
+@media (max-width: 640px) {
+  /* En el celular, título y botón en la misma línea; la nota se ve al abrir */
+  .plegada .card-h { flex-wrap: nowrap; padding: 12px 14px; }
+  .plegada .card-h > .sub:not(.fg-mini) { display: none; }
+  .plegada .card-h h2 { font-size: 16px; }
+  .plegada .card-h h2 { flex: 1 1 auto; min-width: 0; }
+  .plegada .card-h > .grow, .fg-hoy { display: none; }
+  .plegada .fg-mini { flex: 0 1 auto; text-align: right; line-height: 1.25; }
+  .plegada .pl-btn { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { .pl-btn svg { transition: none; } }
+/* Explicación del mapa de liquidaciones, plegada */
+.lq-que { margin-top: 14px; }
+.lq-que .lq-intro { margin-top: 0; }

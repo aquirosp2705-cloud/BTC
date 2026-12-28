@@ -1,6 +1,6 @@
 /* Recuadro «Índice de miedo y codicia» (Crypto Fear & Greed Index de alternative.me), el indicador de
    sentimiento que citan los analistas: 0 = miedo extremo, 100 = codicia extrema. Se actualiza una vez al día.
-   Se monta solo debajo del resumen del portafolio y no toca los datos del portafolio.
+   Se monta solo debajo de las órdenes y no toca los datos del portafolio.
    Guarda la última lectura en este aparato para mostrarla sin conexión. */
 (function (CC) {
   'use strict';
@@ -133,6 +133,7 @@
     }
     const now = d.pts[0];
     const z = zona(now.v);
+    sec.querySelector('.fg-mini').innerHTML = `<span class="fg-hoy">Hoy: </span><span style="color:${z.color}">${now.v}</span> · ${esc(z.txt)}`;
     const comp = [['Ayer', 1], ['Hace 7 días', 7], ['Hace 30 días', 30]].map(([l, n]) => {
       const q = hace(d.pts, n);
       if (!q) return '';
@@ -186,8 +187,8 @@
     sec.className = 'card fg-card';
     sec.id = 'sec-miedo';
     sec.setAttribute('aria-labelledby', 'miedo-title');
-    sec.innerHTML = `<div class="card-h"><h2 id="miedo-title">Índice de miedo y codicia</h2><span class="sub">Número bajo = miedo · número alto = codicia</span><span class="grow"></span><span class="sub fg-state"></span></div><div class="fg-body"></div>`;
-    hero.insertAdjacentElement('afterend', sec);
+    sec.innerHTML = `<div class="card-h"><h2 id="miedo-title">Índice de miedo y codicia</h2><span class="sub fg-mini"></span><span class="sub fg-ayuda">Número bajo = miedo · número alto = codicia</span><span class="grow"></span><span class="sub fg-state"></span></div><div class="fg-body"></div>`;
+    (document.getElementById('sec-proj') || hero).insertAdjacentElement('afterend', sec);
 
     let data = load();
     render(sec, data, 'cargando');

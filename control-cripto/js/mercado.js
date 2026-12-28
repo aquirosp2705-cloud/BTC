@@ -60,6 +60,7 @@
   const P = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
   const ICON = {
     wallet: P('<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1V7z"/><path d="M4 7l11-3v3"/><circle cx="16" cy="13.5" r="1.3"/>'),
+    velas: P('<path d="M7 3v4M7 16v5M17 3v5M17 14v7"/><rect x="4" y="7" width="6" height="9" rx="1"/><rect x="14" y="8" width="6" height="6" rx="1"/>'),
     heat: P('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M9 4v16M15 4v16"/>'),
     cal: P('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     info: P('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
@@ -74,6 +75,7 @@
   nav.setAttribute('aria-label', 'Secciones');
   nav.innerHTML =
     '<button type="button" data-view="port" aria-pressed="true">' + ICON.wallet + '<span>Mi portafolio</span></button>' +
+    '<button type="button" data-view="velas" aria-pressed="false">' + ICON.velas + '<span>Velas</span></button>' +
     '<button type="button" data-view="liq" aria-pressed="false">' + ICON.heat + '<span>Mapa de liquidaciones</span></button>';
   main.insertBefore(nav, main.firstChild);
 
@@ -103,8 +105,7 @@
           '<span class="lq-lg"><i class="lg-prof"></i><span>A la derecha: lo que hay por liquidar ahora</span></span>' +
         '</div>' +
         '<div class="lq-zones" id="lq-zones"></div>' +
-        '<div class="lq-intro">' +
-          '<h3>¿Qué es y para qué sirve?</h3>' +
+        '<details class="how lq-que"><summary>¿Qué es y para qué sirve?</summary><div class="how-in"><div class="lq-intro">' +
           '<p>Muchos operan BTC con dinero prestado (apalancamiento). Si el precio va en su contra hasta cierto nivel, el exchange les cierra la posición a la fuerza: eso es una <b>liquidación</b>. El mapa pinta dónde se acumulan esos niveles.</p>' +
           '<ul class="lq-keys">' +
             '<li><i class="sw sw-s" aria-hidden="true"></i><span><b>Arriba del precio, en naranja: shorts</b> (apostaron a que baja). Si BTC sube hasta esa zona, se cierran comprando y empujan el precio todavía más arriba.</span></li>' +
@@ -112,7 +113,7 @@
           '</ul>' +
           '<p><b>¿Para qué sirve?</b> Las zonas más intensas funcionan como <b>imanes</b>: el precio suele ir a buscarlas y ahí se dan movimientos bruscos. Te ayuda a ubicar posibles metas y zonas de riesgo, por ejemplo para decidir dónde poner tus órdenes o dónde no conviene tenerlas.</p>' +
           '<p><b>Cómo leerlo:</b> la línea es el precio de BTC hora por hora. Las franjas de color que llegan hasta la derecha son las que todavía no se han liquidado. Las barras de «Ahora» muestran cuánto hay por liquidar en cada precio en este momento; toca o pasa el mouse sobre el mapa para ver los montos.</p>' +
-        '</div>' +
+        '</div></div></details>' +
         '<details class="how lq-how"><summary>¿Cómo se calcula esta estimación?</summary><div class="how-in"><div class="lq-how-t">' +
           '<p>Los mapas de liquidaciones «oficiales» (como Coinglass) son de pago, así que la app los <b>estima</b> con datos públicos de los futuros de BTC en <b>Binance y Bybit</b>, hora por hora, de los últimos 30 días:</p>' +
           '<ol>' +
@@ -152,18 +153,20 @@
   const tip = $('.tip', fig);
 
   /* ---------- Cambiar de pestaña ---------- */
-  const HASH = '#liquidaciones';
+  const HASHES = { liq: '#liquidaciones', velas: '#velas' }; // la pestaña «Velas» está en js/velas.js
+  const vistaDe = (h) => Object.keys(HASHES).find((k) => HASHES[k] === h) || 'port';
   const isLiq = () => document.body.dataset.view === 'liq';
   function setView(v, fromUser) {
     const on = v === 'liq';
-    document.body.dataset.view = on ? 'liq' : 'port';
-    $$('[data-view]', nav).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === (on ? 'liq' : 'port'))));
+    const cual = HASHES[v] ? v : 'port';
+    document.body.dataset.view = cual;
+    $$('[data-view]', nav).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === cual)));
     if (fromUser) {
-      // Entrar al mapa guarda un paso en el historial: el gesto de volver del iPhone o el botón atrás regresan al portafolio
-      const url = location.pathname + location.search + (on ? HASH : '');
+      // Entrar al mapa o a las velas guarda un paso en el historial: el gesto de volver del iPhone o el botón atrás regresan al portafolio
+      const url = location.pathname + location.search + (HASHES[cual] || '');
       const st = history.state || {};
       try {
-        if (on) { if (!st.ccLiq) history.pushState({ ccLiq: 1 }, '', url); }
+        if (HASHES[cual]) history[st.ccLiq ? 'replaceState' : 'pushState']({ ccLiq: 1 }, '', url);
         else if (st.ccLiq) history.back();
         else history.replaceState(null, '', url);
       } catch (e) { /* sin historial */ }
@@ -174,6 +177,7 @@
       if (!model || Date.now() - loadedAt > REFRESH) load();
       else requestAnimationFrame(draw);
     } else hideTip();
+    window.dispatchEvent(new Event('cc:vista'));
   }
   nav.addEventListener('click', (e) => {
     const b = e.target.closest('[data-view]');
@@ -186,7 +190,7 @@
   backBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Mi portafolio</span>';
   backBtn.addEventListener('click', () => setView('port', true));
   document.body.appendChild(backBtn);
-  window.addEventListener('hashchange', () => setView(location.hash === HASH ? 'liq' : 'port'));
+  window.addEventListener('hashchange', () => setView(vistaDe(location.hash)));
 
   /* ---------- Datos ---------- */
   async function getJSON(url, ms) {
@@ -681,7 +685,7 @@
   const RX_KEY = 'cc:ev-rx:v1';
   const SPOT = ['https://data-api.binance.vision', 'https://api.binance.com'];
   const DONE_DAYS = 45;
-  const DONE_FIRST = 4;
+  const DONE_FIRST = 2;
   const readLS = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } };
   let results = readLS(RES_KEY, null);
   let resAt = 0;
@@ -897,6 +901,6 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && isLiq()) { renderEvents(); if (Date.now() - loadedAt > REFRESH) load(); } });
 
   renderPer();
-  setView(location.hash === HASH ? 'liq' : 'port');
+  setView(vistaDe(location.hash));
   CC.mercado = { load, draw, setView, get model() { return model; } };
 })(window.CC = window.CC || {});

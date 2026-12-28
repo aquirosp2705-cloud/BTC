@@ -1,0 +1,54 @@
+/* Pestaña «Velas» (js/velas.js) */
+body[data-view="velas"] main > :not(.views):not(#banners):not(#view-velas) { display: none !important; }
+body:not([data-view="velas"]) #view-velas { display: none !important; }
+body[data-view="velas"] .liq-back { display: inline-flex; }
+body[data-view="velas"] footer { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+body[data-view="velas"] > #toasts { bottom: calc(80px + env(safe-area-inset-bottom)); }
+#view-velas { min-width: 0; }
+.vl-precio { font-size: 18px; font-weight: 750; color: var(--accent); font-variant-numeric: tabular-nums; }
+.vl-b { padding: 0 18px 18px; }
+.vl-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.vl-herr { display: flex; flex-wrap: wrap; gap: 8px; }
+.vl-herr .btn { min-height: 38px; font-size: 14px; }
+.vl-herr .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.vl-zoom button { min-width: 38px; }
+.vl-zoom button:disabled { opacity: .35; cursor: default; }
+.vl-m { display: inline-block; flex: none; width: 16px; height: 0; border-top: 2.5px solid var(--accent); }
+.vl-m-soporte { border-color: var(--up); }
+.vl-m-resistencia { border-color: var(--down); }
+.vl-m-regla { transform: rotate(-32deg); }
+.vl-ayuda { margin: 8px 0; min-height: 20px; font-size: 13.5px; color: var(--ink-2); }
+.vl-vela { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 6px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vl-vela b { color: var(--ink); }
+.vl-vela .up { color: var(--up); }
+.vl-vela .down { color: var(--down); }
+.vl-lienzo { position: relative; height: 480px; --up-t: var(--up); --down-t: var(--down); }
+.vl-lienzo canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; border-radius: 8px; }
+.vl-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); }
+.vl-sug .btn b { color: var(--accent); }
+.vl-lista { display: grid; gap: 6px; margin-top: 12px; }
+.vl-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.vl-item span { flex: 1; min-width: 0; color: var(--ink-2); }
+.vl-item span b { color: var(--ink); }
+.vl-item button { flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--ink-2); font-size: 19px; cursor: pointer; }
+.vl-item button:hover { background: var(--panel-3); color: var(--down); }
+.vl-pie { display: flex; justify-content: flex-end; }
+.vl-sug[hidden], .vl-lista[hidden], #vl-sym[hidden], #vl-msg[hidden] { display: none; }
+@media (min-width: 761px) {
+  /* En el computador taparía el gráfico y las pestañas ya están a la vista */
+  body[data-view="velas"] .liq-back { display: none; }
+}
+@media (max-width: 760px) {
+  .vl-b { padding: 0 12px 14px; }
+  .vl-lienzo { height: 400px; }
+}
+@media (max-width: 560px) {
+  /* Tres pestañas en el iPhone */
+  .views button { padding: 6px; font-size: 13.5px; white-space: normal; line-height: 1.2; flex: 1 1 auto; }
+  #vl-tf, #vl-sym { width: 100%; }
+  #vl-tf button, #vl-sym button { flex: 1 1 0; padding: 6px 4px; }
+  .vl-herr { width: 100%; }
+  .vl-herr .btn { flex: 1 1 auto; padding: 4px 8px; }
+  .vl-zoom { width: 100%; }
+  .vl-zoom button { flex: 1 1 0; }
+}
